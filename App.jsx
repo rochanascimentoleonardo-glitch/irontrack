@@ -445,11 +445,19 @@ const DEFAULT_SPLITS = [
 ];
 
 // Inicialização da persistência em nuvem
-const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
-const app = firebaseConfig ? initializeApp(firebaseConfig) : null;
-const auth = app ? getAuth(app) : null;
-const db = app ? getFirestore(app) : null;
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const firebaseConfig = {
+  apiKey: "AIzaSyC3rqyw7EmGKglRhQR42ZcULmR2NQSSUoE",
+  authDomain: "irontrack-14e18.firebaseapp.com",
+  projectId: "irontrack-14e18",
+  storageBucket: "irontrack-14e18.firebasestorage.app",
+  messagingSenderId: "779544580800",
+  appId: "1:779544580800:web:6e9e8197bd2251e7855325",
+  measurementId: "G-FBV96ZDQ04"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = 'irontrack-prod';
 
 // ==========================================
 // HELPERS
@@ -581,11 +589,7 @@ export default function App() {
     if (!auth) return;
     const initAuth = async () => {
       try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
+        await signInAnonymously(auth);
       } catch (err) {
         console.error('Erro na autenticação:', err);
       }
