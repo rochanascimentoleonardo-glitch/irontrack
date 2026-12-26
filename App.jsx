@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
-import { getFirestore, doc, setDoc, onSnapshot, collection, addDoc } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, onSnapshot, collection, addDoc, deleteDoc } from 'firebase/firestore';
 import {
   Dumbbell,
   LayoutDashboard,
@@ -24,7 +24,12 @@ import {
   Save,
   Search,
   Settings,
-  Cloud
+  Cloud,
+  Scale,
+  Activity,
+  HeartPulse,
+  Trash2,
+  Zap
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -553,6 +558,12 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [splits, setSplits] = useState(DEFAULT_SPLITS);
   const [history, setHistory] = useState([]);
+  const [bodyMetrics, setBodyMetrics] = useState([]);
+  const [metricWeight, setMetricWeight] = useState('');
+  const [metricMuscle, setMetricMuscle] = useState('');
+  const [metricFat, setMetricFat] = useState('');
+  const [metricDate, setMetricDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedBodyChart, setSelectedBodyChart] = useState('weight');
 
   // Treino Ativo
   const [activeWorkout, setActiveWorkout] = useState(null);
@@ -656,9 +667,21 @@ export default function App() {
       (err) => console.error('Erro ao sincronizar histórico:', err)
     );
 
+    const metricsColRef = collection(db, 'artifacts', appId, 'users', activeUid, 'bodyMetrics');
+    const unsubMetrics = onSnapshot(
+      metricsColRef,
+      (snap) => {
+        const items = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+        items.sort((a, b) => new Date(a.date) - new Date(b.date));
+        setBodyMetrics(items);
+      },
+      (err) => console.error('Erro ao sincronizar métricas corporais:', err)
+    );
+
     return () => {
       unsubSplits();
       unsubHistory();
+      unsubMetrics();
     };
   }, [activeUid]);
 
@@ -1025,6 +1048,137 @@ export default function App() {
     setSyncId(user?.uid || '');
     showToast('Voltando para o ID original deste aparelho.', 'info');
   };
+
+  // Salvar medição corporal manual
+  const handleAddBodyMetric = async (e) => {
+    e.preventDefault();
+    const w = metricWeight ? Number(String(metricWeight).replace(',', '.')) : null;
+    const m = metricMuscle ? Number(String(metricMuscle).replace(',', '.')) : null;
+    const f = metricFat ? Number(String(metricFat).replace(',', '.')) : null;
+
+    if (!w && !m && !f) {
+      showToast('Preencha pelo menos um valor (peso, músculo ou gordura).', 'error');
+      return;
+    }
+
+    const newEntry = {
+      date: metricDate ? new Date(`${metricDate}T12:00:00`).toISOString() : new Date().toISOString(),
+      weight: w,
+      muscleMass: m,
+      bodyFat: f,
+      source: 'Manual'
+    };
+
+    if (activeUid && db) {
+      try {
+        const metricsColRef = collection(db, 'artifacts', appId, 'users', activeUid, 'bodyMetrics');
+        await addDoc(metricsColRef, newEntry);
+      } catch (err) {
+        console.error('Erro ao salvar medição corporal:', err);
+        showToast('Erro ao salvar medição na nuvem.', 'error');
+        return;
+      }
+    } else {
+      setBodyMetrics((prev) => [...prev, { ...newEntry, id: `bm-${Date.now()}` }]);
+    }
+
+    setMetricWeight('');
+    setMetricMuscle('');
+    setMetricFat('');
+    showToast('Medição corporal salva na nuvem!', 'success');
+  };
+
+  // Excluir medição corporal
+  const handleDeleteBodyMetric = async (id) => {
+    if (activeUid && db && !String(id).startsWith('bm-')) {
+      try {
+        await deleteDoc(doc(db, 'artifacts', appId, 'users', activeUid, 'bodyMetrics', id));
+        showToast('Medição removida.', 'info');
+      } catch (err) {
+        console.error('Erro ao excluir medição:', err);
+        showToast('Erro ao excluir medição.', 'error');
+      }
+    } else {
+      setBodyMetrics((prev) => prev.filter((item) => item.id !== id));
+      showToast('Medição removida.', 'info');
+    }
+  };
+
+  // Dados mais recentes e gráfico de composição corporal
+  const latestBodyMetrics = useMemo(() => {
+    const getLastAndPrev = (key) => {
+      const valid = bodyMetrics.filter((item) => item[key] !== null && item[key] !== undefined && !Number.isNaN(Number(item[key])));
+      if (valid.length === 0) return { current: null, prev: null, diff: null, date: null };
+      const current = valid[valid.length - 1];
+      const prev = valid.length > 1 ? valid[valid.length - 2] : null;
+      const diff = prev ? Math.round((Number(current[key]) - Number(prev[key])) * 100) / 100 : null;
+      return { current: Number(current[key]), prev: prev ? Number(prev[key]) : null, diff, date: current.date };
+    };
+    return {
+      weight: getLastAndPrev('weight'),
+      muscleMass: getLastAndPrev('muscleMass'),
+      bodyFat: getLastAndPrev('bodyFat')
+    };
+  }, [bodyMetrics]);
+
+  const bodyChartData = useMemo(() => {
+    return bodyMetrics
+      .filter((item) => item[selectedBodyChart] !== null && item[selectedBodyChart] !== undefined)
+      .map((item) => ({
+        date: new Date(item.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+        value: Number(item[selectedBodyChart])
+      }));
+  }, [bodyMetrics, selectedBodyChart]);
+
+  // Análise automática de avanços e alertas com base nas duas últimas medições
+  const bodyInsights = useMemo(() => {
+    const insights = [];
+    const { weight, muscleMass, bodyFat } = latestBodyMetrics;
+
+    if (muscleMass.diff !== null) {
+      if (muscleMass.diff > 0) {
+        insights.push({
+          type: 'success',
+          title: 'Parabéns! Ganho de Massa Muscular',
+          message: `Você ganhou +${muscleMass.diff.toFixed(1)} kg de massa muscular esquelética em relação à última medição. Continue firme na sobrecarga progressiva!`
+        });
+      } else if (muscleMass.diff < 0) {
+        insights.push({
+          type: 'warning',
+          title: 'Alerta: Queda na Massa Muscular',
+          message: `Sua massa muscular caiu ${Math.abs(muscleMass.diff).toFixed(1)} kg desde a última medição. Vale revisar ingestão de proteínas, sono e recuperação.`
+        });
+      }
+    }
+
+    if (bodyFat.diff !== null) {
+      if (bodyFat.diff < 0) {
+        insights.push({
+          type: 'success',
+          title: 'Parabéns! Redução de Gordura',
+          message: `Seu percentual de gordura baixou ${Math.abs(bodyFat.diff).toFixed(1)}% desde a última medição. Excelente consistência!`
+        });
+      } else if (bodyFat.diff > 0) {
+        insights.push({
+          type: 'warning',
+          title: 'Alerta: Aumento no % de Gordura',
+          message: `Seu percentual de gordura subiu +${bodyFat.diff.toFixed(1)}% em relação à medição anterior. Fique atento à dieta se o foco for definição.`
+        });
+      }
+    }
+
+    if (weight.diff !== null && muscleMass.diff !== null && bodyFat.diff !== null) {
+      if (muscleMass.diff > 0 && bodyFat.diff < 0) {
+        insights.unshift({
+          type: 'success',
+          title: 'Recomposição Corporal!',
+          message: 'Você ganhou massa muscular e reduziu gordura ao mesmo tempo. Esse é o melhor cenário possível!'
+        });
+      }
+    }
+
+    return insights;
+  }, [latestBodyMetrics]);
 
   // ==========================================
   // RENDER: DASHBOARD
@@ -1602,6 +1756,264 @@ export default function App() {
   );
 
   // ==========================================
+  // RENDER: CORPO & SAÚDE (REGISTRO MANUAL)
+// ==========================================
+  const renderBody = () => {
+    const chartMeta = {
+      weight: { label: 'Peso Corporal (kg)', color: '#10b981' },
+      muscleMass: { label: 'Massa Muscular Esquelética (kg)', color: '#38bdf8' },
+      bodyFat: { label: 'Percentual de Gordura (%)', color: '#f59e0b' }
+    }[selectedBodyChart];
+
+    return (
+      <div className="space-y-5 pb-24 md:pb-8">
+        <div>
+          <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">
+            Corpo & Saúde
+          </h1>
+          <p className="text-slate-400 text-xs sm:text-sm mt-1">
+            Registre manualmente peso, massa muscular esquelética e % de gordura para acompanhar sua evolução com datas e gráficos
+          </p>
+        </div>
+
+        {/* Alertas e Parabéns automáticos */}
+        {bodyInsights.length > 0 && (
+          <div className="space-y-2.5">
+            {bodyInsights.map((ins, idx) => (
+              <div
+                key={idx}
+                className={`rounded-2xl p-4 border flex items-start gap-3 ${
+                  ins.type === 'success'
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                    : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                }`}
+              >
+                <div className={`p-2 rounded-xl shrink-0 ${
+                  ins.type === 'success' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'
+                }`}>
+                  {ins.type === 'success' ? <Award className="w-5 h-5" /> : <Flame className="w-5 h-5" />}
+                </div>
+                <div>
+                  <h3 className={`text-sm font-bold ${ins.type === 'success' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                    {ins.title}
+                  </h3>
+                  <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">{ins.message}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Cards Atuais */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+            <div className="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
+              <span>Peso Corporal</span>
+              <Scale className="w-4 h-4 text-emerald-400" />
+            </div>
+            <div className="text-2xl sm:text-3xl font-bold text-white">
+              {latestBodyMetrics.weight.current !== null ? latestBodyMetrics.weight.current.toFixed(1) : '--'}
+              <span className="text-sm font-normal text-slate-400 ml-1">kg</span>
+            </div>
+            <div className="text-[11px] mt-1.5 text-slate-500">
+              {latestBodyMetrics.weight.diff !== null ? (
+                <span className={latestBodyMetrics.weight.diff > 0 ? 'text-amber-400 font-semibold' : 'text-emerald-400 font-semibold'}>
+                  {latestBodyMetrics.weight.diff > 0 ? `+${latestBodyMetrics.weight.diff}` : latestBodyMetrics.weight.diff} kg vs anterior
+                </span>
+              ) : (
+                'Sem histórico anterior'
+              )}
+            </div>
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+            <div className="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
+              <span>Massa Muscular Esquelética</span>
+              <Activity className="w-4 h-4 text-sky-400" />
+            </div>
+            <div className="text-2xl sm:text-3xl font-bold text-white">
+              {latestBodyMetrics.muscleMass.current !== null ? latestBodyMetrics.muscleMass.current.toFixed(1) : '--'}
+              <span className="text-sm font-normal text-slate-400 ml-1">kg</span>
+            </div>
+            <div className="text-[11px] mt-1.5 text-slate-500">
+              {latestBodyMetrics.muscleMass.diff !== null ? (
+                <span className={latestBodyMetrics.muscleMass.diff >= 0 ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
+                  {latestBodyMetrics.muscleMass.diff > 0 ? `+${latestBodyMetrics.muscleMass.diff}` : latestBodyMetrics.muscleMass.diff} kg vs anterior
+                </span>
+              ) : (
+                'Sem histórico anterior'
+              )}
+            </div>
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+            <div className="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
+              <span>Percentual de Gordura</span>
+              <HeartPulse className="w-4 h-4 text-amber-400" />
+            </div>
+            <div className="text-2xl sm:text-3xl font-bold text-white">
+              {latestBodyMetrics.bodyFat.current !== null ? latestBodyMetrics.bodyFat.current.toFixed(1) : '--'}
+              <span className="text-sm font-normal text-slate-400 ml-1">%</span>
+            </div>
+            <div className="text-[11px] mt-1.5 text-slate-500">
+              {latestBodyMetrics.bodyFat.diff !== null ? (
+                <span className={latestBodyMetrics.bodyFat.diff <= 0 ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
+                  {latestBodyMetrics.bodyFat.diff > 0 ? `+${latestBodyMetrics.bodyFat.diff}` : latestBodyMetrics.bodyFat.diff}% vs anterior
+                </span>
+              ) : (
+                'Sem histórico anterior'
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Registro Manual */}
+        <form onSubmit={handleAddBodyMetric} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <Plus className="w-4 h-4 text-emerald-400" />
+            <h2 className="text-base font-bold text-white">Registrar Medição Manualmente</h2>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="text-[11px] font-medium text-slate-400 block mb-1">Data</label>
+              <input
+                type="date"
+                value={metricDate}
+                onChange={(e) => setMetricDate(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-medium text-slate-400 block mb-1">Peso (kg)</label>
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex.: 80.5"
+                value={metricWeight}
+                onChange={(e) => setMetricWeight(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-medium text-slate-400 block mb-1">Massa Muscular (kg)</label>
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex.: 37.2"
+                value={metricMuscle}
+                onChange={(e) => setMetricMuscle(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-medium text-slate-400 block mb-1">Gordura (%)</label>
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex.: 14.8"
+                value={metricFat}
+                onChange={(e) => setMetricFat(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
+            >
+              <Save className="w-4 h-4" />
+              <span>Salvar Medição</span>
+            </button>
+          </div>
+        </form>
+
+        {/* Gráfico de Evolução Corporal */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-sky-400" />
+              <h2 className="text-base sm:text-lg font-semibold text-white">Evolução Corporal</h2>
+            </div>
+            <select
+              value={selectedBodyChart}
+              onChange={(e) => setSelectedBodyChart(e.target.value)}
+              className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
+            >
+              <option value="weight">Peso Corporal (kg)</option>
+              <option value="muscleMass">Massa Muscular Esquelética (kg)</option>
+              <option value="bodyFat">Percentual de Gordura (%)</option>
+            </select>
+          </div>
+
+          {bodyChartData.length === 0 ? (
+            <div className="h-44 flex flex-col items-center justify-center text-center border border-dashed border-slate-800 rounded-xl p-4">
+              <Scale className="w-8 h-8 text-slate-700 mb-2" />
+              <p className="text-xs sm:text-sm text-slate-400">
+                Adicione sua primeira medição manual para visualizar o gráfico de evolução.
+              </p>
+            </div>
+          ) : (
+            <div className="h-60 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={bodyChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis dataKey="date" stroke="#64748b" fontSize={12} />
+                  <YAxis stroke="#64748b" fontSize={12} domain={['auto', 'auto']} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }}
+                  />
+                  <Line type="monotone" dataKey="value" name={chartMeta.label} stroke={chartMeta.color} strokeWidth={2.5} dot={{ r: 4, fill: chartMeta.color }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Histórico de Medições */}
+        {bodyMetrics.length > 0 && (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+            <h2 className="text-base font-bold text-white">Histórico de Medições</h2>
+            <div className="space-y-2">
+              {[...bodyMetrics].reverse().map((item) => (
+                <div key={item.id} className="bg-slate-800/50 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-white">
+                      {new Date(item.date).toLocaleDateString('pt-BR')}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-700/60 text-slate-300 border-slate-600">
+                      {item.source || 'Manual'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 text-slate-300 font-medium">
+                    {item.weight !== null && item.weight !== undefined && (
+                      <span>Peso: <strong className="text-emerald-400">{item.weight} kg</strong></span>
+                    )}
+                    {item.muscleMass !== null && item.muscleMass !== undefined && (
+                      <span>Músculo: <strong className="text-sky-400">{item.muscleMass} kg</strong></span>
+                    )}
+                    {item.bodyFat !== null && item.bodyFat !== undefined && (
+                      <span>Gordura: <strong className="text-amber-400">{item.bodyFat}%</strong></span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBodyMetric(item.id)}
+                      title="Excluir medição"
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // ==========================================
   // RENDER: FERRAMENTAS / AJUSTES
   // ==========================================
   const renderTools = () => (
@@ -1749,6 +2161,7 @@ export default function App() {
     { id: 'dashboard', label: 'Painel', icon: LayoutDashboard },
     { id: 'splits', label: 'Divisões', icon: Dumbbell },
     { id: 'workout', label: 'Treino', icon: Play, badge: !!activeWorkout },
+    { id: 'body', label: 'Corpo', icon: Scale },
     { id: 'history', label: 'Histórico', icon: Calendar },
     { id: 'tools', label: 'Ajustes', icon: Settings }
   ];
@@ -1807,12 +2220,13 @@ export default function App() {
           {activeTab === 'dashboard' && renderDashboard()}
           {activeTab === 'splits' && renderSplits()}
           {activeTab === 'workout' && renderActiveWorkout()}
+          {activeTab === 'body' && renderBody()}
           {activeTab === 'history' && renderHistory()}
           {activeTab === 'tools' && renderTools()}
         </main>
 
         {/* Navegação Inferior Mobile */}
-        <nav className="md:hidden fixed bottom-0 inset-x-0 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 z-30 grid grid-cols-5 px-1.5 py-2.5">
+        <nav className="md:hidden fixed bottom-0 inset-x-0 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 z-30 grid grid-cols-6 px-1 py-2.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
