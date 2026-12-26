@@ -2125,4 +2125,3 @@ export default function App() {
             onChange={(e) => setSelectedBodyChart(e.target.value)}
             className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
           >
-            <
