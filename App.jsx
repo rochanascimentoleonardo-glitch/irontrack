@@ -2062,58 +2062,58 @@ export default function App() {
       )}
 
       {/* Formulário Manual */}
-      <form onSubmit={handleAddBodyMetric} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <form onSubmit={handleAddBodyMetric} translate="no" className="notranslate bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
         <h2 className="text-base font-bold text-white">Nova Medição Corporal</h2>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Data</label>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-2xl">
+          <div className="min-w-0">
+            <label className="text-[11px] font-medium text-slate-400 block mb-1 truncate">Data</label>
             <input
               type="date"
               value={metricDate}
               onChange={(e) => setMetricDate(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              className="w-full h-9 min-w-0 appearance-none bg-slate-950 border border-slate-700 rounded-lg px-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Peso (kg)</label>
+          <div className="min-w-0">
+            <label className="text-[11px] font-medium text-slate-400 block mb-1 truncate">Peso (kg)</label>
             <input
               type="text"
               inputMode="decimal"
-              placeholder="Ex.: 80.5"
+              placeholder="80.5"
               value={metricWeight}
               onChange={(e) => setMetricWeight(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              className="w-full h-9 min-w-0 bg-slate-950 border border-slate-700 rounded-lg px-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Massa Muscular (kg)</label>
+          <div className="min-w-0">
+            <label className="text-[11px] font-medium text-slate-400 block mb-1 truncate">Músculo (kg)</label>
             <input
               type="text"
               inputMode="decimal"
-              placeholder="Ex.: 36.2"
+              placeholder="36.2"
               value={metricMuscle}
               onChange={(e) => setMetricMuscle(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              className="w-full h-9 min-w-0 bg-slate-950 border border-slate-700 rounded-lg px-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">% Gordura</label>
+          <div className="min-w-0">
+            <label className="text-[11px] font-medium text-slate-400 block mb-1 truncate">% Gordura</label>
             <input
               type="text"
               inputMode="decimal"
-              placeholder="Ex.: 14.8"
+              placeholder="14.8"
               value={metricFat}
               onChange={(e) => setMetricFat(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              className="w-full h-9 min-w-0 bg-slate-950 border border-slate-700 rounded-lg px-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
         </div>
         <button
           type="submit"
-          className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
+          className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition shadow-lg shadow-emerald-500/20"
         >
-          <Save className="w-4 h-4" />
-          <span>Salvar Medição</span>
+          <Save className="w-3.5 h-3.5" />
+          <span>Salvar</span>
         </button>
       </form>
 
@@ -2308,7 +2308,7 @@ export default function App() {
           className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
         >
           <Save className="w-4 h-4" />
-          <span>Registrar Cardio</span>
+          <span>Salvar</span>
         </button>
       </form>
 
