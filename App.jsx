@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
-import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, doc, setDoc, onSnapshot, collection, addDoc, deleteDoc } from 'firebase/firestore';
 import {
   Dumbbell,
@@ -18,11 +18,8 @@ import {
   Upload,
   RotateCcw,
   ChevronRight,
-  ExternalLink,
   Award,
-  Flame,
   Save,
-  Search,
   Settings,
   Cloud,
   Scale,
@@ -1213,7 +1210,11 @@ export default function App() {
   };
 
   const handleResetSyncId = () => {
-    localStorage.removeItem('irontrack_sync_id');
+    try {
+      localStorage.removeItem('irontrack_sync_id');
+    } catch {
+      // Ignore storage error
+    }
     setSyncId(user?.uid || '');
     showToast('Voltando para o ID original deste aparelho.', 'info');
   };
@@ -1272,6 +1273,23 @@ export default function App() {
       showToast('Medição removida.', 'info');
     }
   };
+
+  // Dados mais recentes e gráfico de composição corporal
+  const latestBodyMetrics = useMemo(() => {
+    const getLastAndPrev = (key) => {
+      const valid = bodyMetrics.filter((item) => item[key] !== null && item[key] !== undefined && !Number.isNaN(Number(item[key])));
+      if (valid.length === 0) return { current: null, prev: null, diff: null, date: null };
+      const current = valid[valid.length - 1];
+      const prev = valid.length > 1 ? valid[valid.length - 2] : null;
+      const diff = prev ? Math.round((Number(current[key]) - Number(prev[key])) * 100) / 100 : null;
+      return { current: Number(current[key]), prev: prev ? Number(prev[key]) : null, diff, date: current.date };
+    };
+    return {
+      weight: getLastAndPrev('weight'),
+      muscleMass: getLastAndPrev('muscleMass'),
+      bodyFat: getLastAndPrev('bodyFat')
+    };
+  }, [bodyMetrics]);
 
   // Salvar sessão de cardio
   const handleAddCardio = async (e) => {
@@ -1375,23 +1393,6 @@ export default function App() {
         value: Number(item[selectedCardioChart])
       }));
   }, [cardioLogs, selectedCardioChart]);
-
-  // Dados mais recentes e gráfico de composição corporal
-  const latestBodyMetrics = useMemo(() => {
-    const getLastAndPrev = (key) => {
-      const valid = bodyMetrics.filter((item) => item[key] !== null && item[key] !== undefined && !Number.isNaN(Number(item[key])));
-      if (valid.length === 0) return { current: null, prev: null, diff: null, date: null };
-      const current = valid[valid.length - 1];
-      const prev = valid.length > 1 ? valid[valid.length - 2] : null;
-      const diff = prev ? Math.round((Number(current[key]) - Number(prev[key])) * 100) / 100 : null;
-      return { current: Number(current[key]), prev: prev ? Number(prev[key]) : null, diff, date: current.date };
-    };
-    return {
-      weight: getLastAndPrev('weight'),
-      muscleMass: getLastAndPrev('muscleMass'),
-      bodyFat: getLastAndPrev('bodyFat')
-    };
-  }, [bodyMetrics]);
 
   const bodyChartData = useMemo(() => {
     return bodyMetrics
@@ -2125,3 +2126,736 @@ export default function App() {
             onChange={(e) => setSelectedBodyChart(e.target.value)}
             className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
           >
+            <option value="weight">Peso (kg)</option>
+            <option value="muscleMass">Massa Muscular (kg)</option>
+            <option value="bodyFat">% de Gordura</option>
+          </select>
+        </div>
+
+        {bodyChartData.length === 0 ? (
+          <div className="h-44 flex flex-col items-center justify-center text-center border border-dashed border-slate-800 rounded-xl p-4">
+            <Scale className="w-8 h-8 text-slate-700 mb-2" />
+            <p className="text-xs sm:text-sm text-slate-400">
+              Salve medições para acompanhar a evolução ao longo do tempo.
+            </p>
+          </div>
+        ) : (
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={bodyChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="date" stroke="#64748b" fontSize={12} />
+                <YAxis stroke="#64748b" fontSize={12} domain={['auto', 'auto']} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }}
+                />
+                <Line type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4, fill: '#10b981' }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      {/* Histórico de Medições */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+        <h2 className="text-base font-bold text-white">Histórico de Medições</h2>
+        {bodyMetrics.length === 0 ? (
+          <p className="text-xs text-slate-400">Nenhuma medição registrada ainda.</p>
+        ) : (
+          <div className="space-y-2">
+            {[...bodyMetrics].reverse().map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-xl p-3"
+              >
+                <div className="text-xs sm:text-sm text-slate-200 flex flex-wrap items-center gap-3">
+                  <span className="font-semibold text-white">
+                    {new Date(item.date).toLocaleDateString('pt-BR')}
+                  </span>
+                  {item.weight !== null && item.weight !== undefined && (
+                    <span className="text-sky-400">{item.weight} kg</span>
+                  )}
+                  {item.muscleMass !== null && item.muscleMass !== undefined && (
+                    <span className="text-emerald-400">Músculo: {item.muscleMass} kg</span>
+                  )}
+                  {item.bodyFat !== null && item.bodyFat !== undefined && (
+                    <span className="text-amber-400">Gordura: {item.bodyFat}%</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteBodyMetric(item.id)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
+                  title="Excluir medição"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // ==========================================
+  // RENDER: CARDIO
+  // ==========================================
+  const renderCardio = () => (
+    <div className="space-y-5 pb-24 md:pb-8">
+      <div>
+        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Cardio</h1>
+        <p className="text-slate-400 text-xs sm:text-sm mt-1">
+          Registre suas sessões aeróbicas com cálculo automático de kcal via MET usando seu peso atual
+        </p>
+      </div>
+
+      {/* KPIs Cardio */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-slate-400 text-xs font-medium mb-1">Últimos 7 dias</div>
+          <div className="text-2xl font-bold text-white">
+            {cardioStats.minutes7d} <span className="text-xs font-normal text-slate-400">min</span>
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">{cardioStats.sessions7d} sessões</div>
+        </div>
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-slate-400 text-xs font-medium mb-1">Tempo Total</div>
+          <div className="text-2xl font-bold text-white">
+            {cardioStats.totalMinutes} <span className="text-xs font-normal text-slate-400">min</span>
+          </div>
+        </div>
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-slate-400 text-xs font-medium mb-1">Distância Total</div>
+          <div className="text-2xl font-bold text-white">
+            {cardioStats.totalDistance} <span className="text-xs font-normal text-slate-400">km</span>
+          </div>
+        </div>
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-slate-400 text-xs font-medium mb-1">Calorias Totais</div>
+          <div className="text-2xl font-bold text-white">
+            {cardioStats.totalCalories.toLocaleString('pt-BR')} <span className="text-xs font-normal text-slate-400">kcal</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Formulário Cardio */}
+      <form onSubmit={handleAddCardio} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+          <h2 className="text-base font-bold text-white">Nova Sessão de Cardio</h2>
+          <span className="text-[11px] text-slate-400">
+            Se deixar <strong className="text-slate-200">kcal</strong> em branco, estimamos via MET ({latestBodyMetrics.weight.current || 75} kg)
+          </span>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <div>
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">Atividade</label>
+            <select
+              value={cardioType}
+              onChange={(e) => setCardioType(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+            >
+              {Object.keys(CARDIO_METS).map((t) => (
+                <option key={t} value={t}>{t} (MET {CARDIO_METS[t]})</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">Data</label>
+            <input
+              type="date"
+              value={cardioDate}
+              onChange={(e) => setCardioDate(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">Tempo (min)</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              placeholder="Ex.: 30"
+              value={cardioDuration}
+              onChange={(e) => setCardioDuration(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">Distância (km)</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              placeholder="Opcional"
+              value={cardioDistance}
+              onChange={(e) => setCardioDistance(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div className="col-span-2 lg:col-span-1">
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">Calorias (kcal)</label>
+            <input
+              type="text"
+              inputMode="numeric"
+              placeholder="Auto (MET)"
+              value={cardioCalories}
+              onChange={(e) => setCardioCalories(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+        </div>
+        <button
+          type="submit"
+          className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
+        >
+          <Save className="w-4 h-4" />
+          <span>Registrar Cardio</span>
+        </button>
+      </form>
+
+      {/* Gráfico de Evolução de Cardio */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
+          <h2 className="text-base font-bold text-white">Gráfico de Cardio</h2>
+          <select
+            value={selectedCardioChart}
+            onChange={(e) => setSelectedCardioChart(e.target.value)}
+            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
+          >
+            <option value="duration">Tempo (min)</option>
+            <option value="distance">Distância (km)</option>
+            <option value="calories">Calorias (kcal)</option>
+          </select>
+        </div>
+
+        {cardioChartData.length === 0 ? (
+          <div className="h-44 flex flex-col items-center justify-center text-center border border-dashed border-slate-800 rounded-xl p-4">
+            <Zap className="w-8 h-8 text-slate-700 mb-2" />
+            <p className="text-xs sm:text-sm text-slate-400">
+              Registre sessões de cardio para visualizar seu gráfico.
+            </p>
+          </div>
+        ) : (
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={cardioChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="date" stroke="#64748b" fontSize={12} />
+                <YAxis stroke="#64748b" fontSize={12} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }}
+                />
+                <Line type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4, fill: '#10b981' }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      {/* Histórico de Cardio */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+        <h2 className="text-base font-bold text-white">Histórico de Cardio</h2>
+        {cardioLogs.length === 0 ? (
+          <p className="text-xs text-slate-400">Nenhuma sessão de cardio registrada ainda.</p>
+        ) : (
+          <div className="space-y-2">
+            {[...cardioLogs].reverse().map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-xl p-3"
+              >
+                <div className="text-xs sm:text-sm text-slate-200 flex flex-wrap items-center gap-3">
+                  <span className="font-semibold text-white">{item.type}</span>
+                  <span className="text-slate-400">{new Date(item.date).toLocaleDateString('pt-BR')}</span>
+                  {item.duration !== null && item.duration !== undefined && (
+                    <span className="text-emerald-400">{item.duration} min</span>
+                  )}
+                  {item.distance !== null && item.distance !== undefined && (
+                    <span className="text-sky-400">{item.distance} km</span>
+                  )}
+                  {item.calories !== null && item.calories !== undefined && (
+                    <span className="text-amber-400">
+                      {item.calories} kcal{item.caloriesEstimated ? ' (est.)' : ''}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteCardio(item.id)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
+                  title="Excluir cardio"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // ==========================================
+  // RENDER: HISTÓRICO
+  // ==========================================
+  const renderHistory = () => (
+    <div className="space-y-5 pb-24 md:pb-8">
+      <div>
+        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Histórico de Treinos</h1>
+        <p className="text-slate-400 text-xs sm:text-sm mt-1">
+          Veja todos os treinos concluídos e remova registros feitos por engano
+        </p>
+      </div>
+
+      {history.length === 0 ? (
+        <div className="bg-slate-900 border border-dashed border-slate-800 rounded-2xl p-8 text-center">
+          <Calendar className="w-10 h-10 text-slate-700 mx-auto mb-2" />
+          <p className="text-sm text-slate-400">Nenhum treino salvo ainda.</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {[...history].reverse().map((h) => (
+            <div key={h.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-white">{h.splitName}</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {new Date(h.date).toLocaleDateString('pt-BR')} •{' '}
+                    {new Date(h.date).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="text-right">
+                    <div className="text-sm sm:text-base font-bold text-emerald-400">
+                      {(h.totalVolume || 0).toLocaleString('pt-BR')} kg
+                    </div>
+                    <div className="text-[11px] text-slate-500">{h.completedSets || 0} séries</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteWorkout(h.id)}
+                    className="p-2 rounded-xl text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
+                    title="Excluir treino"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              {h.dropReason && (
+                <div className="mt-3 text-xs bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-xl p-2.5">
+                  <strong>Motivo da queda: {h.dropReason.tag}</strong>
+                  {h.dropReason.note ? ` — ${h.dropReason.note}` : ''}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  // ==========================================
+  // RENDER: AJUSTES
+  // ==========================================
+  const renderSettings = () => (
+    <div className="space-y-5 pb-24 md:pb-8">
+      <div>
+        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Ferramentas e Backup</h1>
+        <p className="text-slate-400 text-xs sm:text-sm mt-1">
+          Gerencie a sincronização em tempo real, exporte cópia de segurança ou restaure a ficha padrão
+        </p>
+      </div>
+
+      {/* Sincronização na Nuvem */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+              <Cloud className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white">Sincronização em Tempo Real</h2>
+              <p className="text-xs text-slate-400">
+                {isSynced ? 'Conectado à nuvem' : 'Conectando à nuvem...'}
+              </p>
+            </div>
+          </div>
+          <span
+            className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border ${
+              isSynced
+                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+            }`}
+          >
+            {isSynced ? 'Online' : 'Conectando'}
+          </span>
+        </div>
+
+        <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+          <div className="text-[11px] text-slate-400 mb-1">ID da conta ativa (copie para vincular outro aparelho):</div>
+          <div className="text-xs font-mono text-emerald-400 break-all">{activeUid || 'Aguardando...'}</div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            placeholder="Cole o ID de outro aparelho para vincular..."
+            value={syncIdInput}
+            onChange={(e) => setSyncIdInput(e.target.value)}
+            className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+          />
+          <button
+            type="button"
+            onClick={handleLinkSyncId}
+            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition"
+          >
+            Vincular ID
+          </button>
+          {user?.uid && syncId && syncId !== user.uid && (
+            <button
+              type="button"
+              onClick={handleResetSyncId}
+              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 transition"
+            >
+              Usar meu ID
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Exportar / Importar */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
+          <div>
+            <Download className="w-6 h-6 text-sky-400 mb-2" />
+            <h3 className="text-base font-bold text-white">Exportar Backup (JSON)</h3>
+            <p className="text-xs text-slate-400 mt-1">
+              Baixe um arquivo com todas as suas divisões, vídeos salvos e histórico de treinos.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={exportJSON}
+            className="w-full py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-sm font-semibold transition flex items-center justify-center gap-2"
+          >
+            <Download className="w-4 h-4" />
+            <span>Baixar Backup JSON</span>
+          </button>
+        </div>
+
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
+          <div>
+            <Upload className="w-6 h-6 text-emerald-400 mb-2" />
+            <h3 className="text-base font-bold text-white">Importar Backup</h3>
+            <p className="text-xs text-slate-400 mt-1">
+              Restaure suas divisões e histórico a partir de um arquivo .json salvo anteriormente.
+            </p>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json"
+            onChange={importJSON}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="w-full py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 text-sm font-semibold transition flex items-center justify-center gap-2"
+          >
+            <Upload className="w-4 h-4" />
+            <span>Selecionar Arquivo</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Restaurar Ficha */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <RotateCcw className="w-6 h-6 text-amber-400" />
+        <h3 className="text-base font-bold text-white">Restaurar Ficha (PDF)</h3>
+        <p className="text-xs text-slate-400">
+          Volta todas as divisões (Upper, Lower, Pull, Push, Legs) para a configuração original do PDF Além da Genética 2.0.
+        </p>
+        <button
+          type="button"
+          onClick={resetToDefaultSplits}
+          className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-semibold transition inline-flex items-center gap-2"
+        >
+          <RotateCcw className="w-4 h-4" />
+          <span>Restaurar Ficha PDF</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  // ==========================================
+  // LAYOUT PRINCIPAL
+  // ==========================================
+  const navItems = [
+    { id: 'dashboard', label: 'Painel', icon: LayoutDashboard },
+    { id: 'splits', label: 'Divisões', icon: Dumbbell },
+    { id: 'workout', label: 'Treino', icon: Play },
+    { id: 'body', label: 'Corpo', icon: Scale },
+    { id: 'cardio', label: 'Cardio', icon: Zap },
+    { id: 'history', label: 'Histórico', icon: Calendar },
+    { id: 'settings', label: 'Ajustes', icon: Settings }
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex">
+      {/* Sidebar Desktop */}
+      <aside className="hidden md:flex flex-col w-60 bg-slate-900/70 border-r border-slate-800 p-4 shrink-0 sticky top-0 h-screen">
+        <div className="flex items-center gap-3 px-2 mb-6">
+          <div className="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center text-slate-950 shadow-lg shadow-emerald-500/20">
+            <Dumbbell className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="font-bold text-white leading-tight">IronTrack</div>
+            <div className="text-[11px] text-emerald-400">Além da Genética 2.0</div>
+          </div>
+        </div>
+        <nav className="space-y-1 flex-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                  active
+                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+        <div className="pt-3 border-t border-slate-800 px-2 text-[11px] text-slate-400 flex items-center gap-1.5">
+          <Cloud className={`w-3.5 h-3.5 ${isSynced ? 'text-emerald-400' : 'text-amber-400'}`} />
+          <span>{isSynced ? 'Online' : 'Conectando...'}</span>
+        </div>
+      </aside>
+
+      {/* Conteúdo Principal */}
+      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full">
+        {activeTab === 'dashboard' && renderDashboard()}
+        {activeTab === 'splits' && renderSplits()}
+        {activeTab === 'workout' && renderActiveWorkout()}
+        {activeTab === 'body' && renderBody()}
+        {activeTab === 'cardio' && renderCardio()}
+        {activeTab === 'history' && renderHistory()}
+        {activeTab === 'settings' && renderSettings()}
+      </main>
+
+      {/* Navegação Inferior Mobile */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-1 py-1.5 flex items-center justify-around z-30">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] font-medium transition ${
+                active ? 'text-emerald-400' : 'text-slate-400'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Modal de Vídeo */}
+      {videoModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl overflow-hidden shadow-2xl">
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between gap-2">
+              <h3 className="font-bold text-white text-sm sm:text-base truncate">{videoModal.name}</h3>
+              <button
+                type="button"
+                onClick={() => setVideoModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 space-y-4">
+              {getYouTubeEmbedUrl(videoModal.videoUrl) ? (
+                <div className="aspect-video w-full rounded-xl overflow-hidden bg-black">
+                  <iframe
+                    src={getYouTubeEmbedUrl(videoModal.videoUrl)}
+                    title={videoModal.name}
+                    className="w-full h-full"
+                    allowFullScreen
+                  />
+                </div>
+              ) : (
+                <div className="aspect-video w-full rounded-xl bg-slate-950 border border-dashed border-slate-800 flex items-center justify-center text-xs text-slate-400 p-4 text-center">
+                  Cole um link do YouTube abaixo para visualizar a execução aqui.
+                </div>
+              )}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  placeholder="https://www.youtube.com/watch?v=..."
+                  value={customVideoInput}
+                  onChange={(e) => setCustomVideoInput(e.target.value)}
+                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveVideoUrl}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition"
+                >
+                  Salvar Link
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Adicionar Exercício */}
+      {showAddExModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleAddExerciseToSplit}
+            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-white text-base">Adicionar Exercício</h3>
+              <button
+                type="button"
+                onClick={() => setShowAddExModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Nome do exercício</label>
+                <input
+                  type="text"
+                  required
+                  value={newExName}
+                  onChange={(e) => setNewExName(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Séries de trabalho</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={newExWorkingSets}
+                    onChange={(e) => setNewExWorkingSets(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Faixa de reps</label>
+                  <input
+                    type="text"
+                    value={newExReps}
+                    onChange={(e) => setNewExReps(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Link do vídeo (opcional)</label>
+                <input
+                  type="text"
+                  value={newExVideo}
+                  onChange={(e) => setNewExVideo(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition"
+            >
+              Adicionar
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Motivo da Queda */}
+      {dropReasonModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveDropReason}
+            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-white text-base">Registrar Motivo da Queda</h3>
+              <button
+                type="button"
+                onClick={() => setDropReasonModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Motivo principal</label>
+                <select
+                  value={dropReasonTag}
+                  onChange={(e) => setDropReasonTag(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
+                >
+                  <option value="Sono ruim">Sono ruim</option>
+                  <option value="Alimentação/Hidratação">Alimentação/Hidratação</option>
+                  <option value="Fadiga/Estresse">Fadiga/Estresse</option>
+                  <option value="Dor/Desconforto">Dor/Desconforto</option>
+                  <option value="Outro">Outro</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Observação (opcional)</label>
+                <textarea
+                  rows={3}
+                  value={dropReasonNote}
+                  onChange={(e) => setDropReasonNote(e.target.value)}
+                  placeholder="Ex.: dormi apenas 5h..."
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold transition"
+            >
+              Salvar Motivo
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Toast */}
+      {toast && (
+        <div
+          className={`fixed top-4 right-4 z-50 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold shadow-2xl border ${
+            toast.type === 'error'
+              ? 'bg-red-500/90 text-white border-red-400'
+              : toast.type === 'info'
+              ? 'bg-sky-500/90 text-white border-sky-400'
+              : 'bg-emerald-500/90 text-slate-950 border-emerald-300'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+    </div>
+  );
+}
