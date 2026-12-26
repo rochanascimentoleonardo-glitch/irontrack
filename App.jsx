@@ -2584,6 +2584,11 @@ export default function App() {
           <span>Restaurar Ficha PDF</span>
         </button>
       </div>
+
+      {/* Histórico de Treinos (movido para Ajustes) */}
+      <div className="pt-2 border-t border-slate-800/80">
+        {renderHistory()}
+      </div>
     </div>
   );
 
@@ -2592,11 +2597,9 @@ export default function App() {
   // ==========================================
   const navItems = [
     { id: 'dashboard', label: 'Painel', icon: LayoutDashboard },
-    { id: 'splits', label: 'Divisões', icon: Dumbbell },
     { id: 'workout', label: 'Treino', icon: Play },
-    { id: 'body', label: 'Corpo', icon: Scale },
     { id: 'cardio', label: 'Cardio', icon: Zap },
-    { id: 'history', label: 'Histórico', icon: Calendar },
+    { id: 'body', label: 'Corpo', icon: Scale },
     { id: 'settings', label: 'Ajustes', icon: Settings }
   ];
 
@@ -2642,8 +2645,8 @@ export default function App() {
       {/* Conteúdo Principal */}
       <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full">
         {activeTab === 'dashboard' && renderDashboard()}
+        {activeTab === 'workout' && (activeWorkout ? renderActiveWorkout() : renderSplits())}
         {activeTab === 'splits' && renderSplits()}
-        {activeTab === 'workout' && renderActiveWorkout()}
         {activeTab === 'body' && renderBody()}
         {activeTab === 'cardio' && renderCardio()}
         {activeTab === 'history' && renderHistory()}
