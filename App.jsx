@@ -491,6 +491,25 @@ const calculateEpley1RM = (weight, reps) => {
   return Math.round(w * (1 + r / 30) * 10) / 10;
 };
 
+// Valores médios de MET por atividade para cálculo automático de kcal
+const CARDIO_METS = {
+  'Esteira': 7.0,
+  'Bicicleta': 6.0,
+  'Escada': 8.5,
+  'Elíptico': 5.0,
+  'Corrida Rua': 9.0,
+  'Caminhada': 3.5,
+  'Outro': 5.5
+};
+
+const estimateCardioCalories = (type, durationMinutes, weightKg) => {
+  const mins = Number(durationMinutes);
+  const w = Number(weightKg) > 0 ? Number(weightKg) : 75;
+  if (!mins || mins <= 0) return null;
+  const met = CARDIO_METS[type] || 5.5;
+  return Math.round(met * w * (mins / 60));
+};
+
 const getSetBadgeStyle = (type) => {
   switch (type) {
     case 'warmup':
@@ -572,6 +591,7 @@ export default function App() {
   const [cardioDistance, setCardioDistance] = useState('');
   const [cardioCalories, setCardioCalories] = useState('');
   const [cardioDate, setCardioDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedCardioChart, setSelectedCardioChart] = useState('duration');
 
   // Treino Ativo
   const [activeWorkout, setActiveWorkout] = useState(null);
@@ -1258,19 +1278,24 @@ export default function App() {
     e.preventDefault();
     const dur = cardioDuration ? Number(String(cardioDuration).replace(',', '.')) : null;
     const dist = cardioDistance ? Number(String(cardioDistance).replace(',', '.')) : null;
-    const cal = cardioCalories ? Number(String(cardioCalories).replace(',', '.')) : null;
+    const manualCal = cardioCalories ? Number(String(cardioCalories).replace(',', '.')) : null;
 
-    if (!dur && !dist && !cal) {
+    if (!dur && !dist && !manualCal) {
       showToast('Preencha pelo menos tempo, distância ou calorias.', 'error');
       return;
     }
+
+    const activeWeight = latestBodyMetrics.weight.current || 75;
+    const autoCal = manualCal === null && dur ? estimateCardioCalories(cardioType, dur, activeWeight) : null;
+    const finalCalories = manualCal !== null ? manualCal : autoCal;
 
     const newEntry = {
       type: cardioType.trim() || 'Cardio',
       date: cardioDate ? new Date(`${cardioDate}T12:00:00`).toISOString() : new Date().toISOString(),
       duration: dur,
       distance: dist,
-      calories: cal
+      calories: finalCalories,
+      caloriesEstimated: manualCal === null && autoCal !== null
     };
 
     if (activeUid && db) {
@@ -1289,7 +1314,28 @@ export default function App() {
     setCardioDuration('');
     setCardioDistance('');
     setCardioCalories('');
-    showToast('Cardio registrado com sucesso!', 'success');
+    showToast(
+      newEntry.caloriesEstimated
+        ? `Cardio salvo! ~${finalCalories} kcal estimadas (MET).`
+        : 'Cardio registrado com sucesso!',
+      'success'
+    );
+  };
+
+  // Excluir treino salvo no histórico
+  const handleDeleteWorkout = async (id) => {
+    if (activeUid && db && !String(id).startsWith('session-')) {
+      try {
+        await deleteDoc(doc(db, 'artifacts', appId, 'users', activeUid, 'workouts', id));
+        showToast('Treino removido do histórico.', 'info');
+      } catch (err) {
+        console.error('Erro ao excluir treino:', err);
+        showToast('Erro ao excluir treino.', 'error');
+      }
+    } else {
+      setHistory((prev) => prev.filter((item) => item.id !== id));
+      showToast('Treino removido do histórico.', 'info');
+    }
   };
 
   // Excluir sessão de cardio
@@ -1320,6 +1366,15 @@ export default function App() {
       totalCalories: Math.round(cardioLogs.reduce((acc, c) => acc + (Number(c.calories) || 0), 0))
     };
   }, [cardioLogs]);
+
+  const cardioChartData = useMemo(() => {
+    return cardioLogs
+      .filter((item) => item[selectedCardioChart] !== null && item[selectedCardioChart] !== undefined)
+      .map((item) => ({
+        date: new Date(item.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+        value: Number(item[selectedCardioChart])
+      }));
+  }, [cardioLogs, selectedCardioChart]);
 
   // Dados mais recentes e gráfico de composição corporal
   const latestBodyMetrics = useMemo(() => {
@@ -1695,478 +1750,19 @@ export default function App() {
                       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 sm:gap-3">
                         <div className="space-y-2 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="w-6 h-6 rounded-lg bg-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center shrink-0">
-                              {idx + 1}
-                            </span>
-                            <h3 className="text-sm sm:text-base font-semibold text-white leading-snug">{ex.name}</h3>
-                          </div>
-
-                          <div className="flex flex-wrap gap-1.5 pl-8">
-                            {(ex.prescription || []).map((p, pIdx) => (
-                              <div
-                                key={pIdx}
-                                className={`text-[11px] px-2 py-0.5 rounded-lg border font-medium flex items-center gap-1 ${getSetBadgeStyle(p.type)}`}
-                              >
-                                <span className="font-bold">{p.label}:</span>
-                                <span>{p.count}x {p.reps}</span>
-                                <span className="opacity-75">• {p.rest}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        <button
-                          onClick={() => {
-                            setVideoModal({ name: ex.name, videoUrl: ex.videoUrl || '' });
-                            setCustomVideoInput(ex.videoUrl || '');
-                          }}
-                          className="self-start sm:self-center ml-8 sm:ml-0 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/30 text-xs font-semibold transition shrink-0"
-                        >
-                          <Video className="w-3.5 h-3.5 shrink-0" />
-                          <span>Ver vídeo</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  // ==========================================
-  // RENDER: TREINO ATIVO
-  // ==========================================
-  const renderActiveWorkout = () => {
-    if (!activeWorkout) {
-      const todayScheduleItem = WEEKLY_SCHEDULE.find((item) => item.dayIndex === todayDayIndex);
-      const todaySplit = todayScheduleItem?.splitId
-        ? splits.find((s) => s.id === todayScheduleItem.splitId)
-        : null;
-
-      return (
-        <div className="flex flex-col items-center justify-center py-12 sm:py-16 text-center pb-24">
-          <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center mb-4">
-            <Dumbbell className="w-8 h-8 text-emerald-400" />
-          </div>
-          <h2 className="text-xl font-bold text-white">Pronto para treinar?</h2>
-          <p className="text-slate-400 text-sm mt-2 max-w-sm">
-            {todaySplit
-              ? `Hoje é ${todayScheduleItem.dayLabel}: dia de ${todaySplit.name}.`
-              : `Hoje é ${todayScheduleItem?.dayLabel || 'dia'} de descanso. Você pode escolher qualquer divisão abaixo se quiser treinar mesmo assim.`}
-          </p>
-
-          {todaySplit && (
-            <button
-              onClick={() => startWorkout(todaySplit)}
-              className="mt-6 flex items-center gap-2 px-6 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-emerald-500/20"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              <span>Iniciar Treino de Hoje ({todaySplit.shortName})</span>
-            </button>
-          )}
-
-          <div className="w-full max-w-md mt-8 space-y-2 text-left">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider px-1 mb-2">
-              Ou escolha uma divisão
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {splits.map((sp) => (
-                <button
-                  key={sp.id}
-                  onClick={() => startWorkout(sp)}
-                  className="flex items-center justify-between p-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 transition text-left"
-                >
-                  <div>
-                    <div className="text-sm font-bold text-white">{sp.shortName}</div>
-                    <div className="text-[11px] text-slate-400">{sp.dayLabel} • {sp.exercises.length} ex.</div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-500" />
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="space-y-5 pb-32 md:pb-12">
-        {inactiveMinutes >= 10 && (
-          <div className="bg-amber-500/15 border border-amber-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 text-amber-300">
-              <Clock className="w-5 h-5 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-sm font-bold">
-                  Alerta de inatividade ({inactiveMinutes} min sem registro)
-                </div>
-                <p className="text-xs opacity-90 mt-0.5">
-                  Lembre-se de registrar suas séries ou finalizar o treino se já tiver terminado.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={touchWorkoutActivity}
-              className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition shrink-0 self-start sm:self-center"
-            >
-              Estou treinando
-            </button>
-          </div>
-        )}
-
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-              <h1 className="text-xl sm:text-2xl font-bold text-white">{activeWorkout.splitName}</h1>
-            </div>
-            <p className="text-xs text-slate-400 mt-1">
-              Marque cada série concluída para iniciar o cronômetro automaticamente
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                setActiveWorkout(null);
-                setIsTimerRunning(false);
-                setRestSeconds(0);
-              }}
-              className="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-medium border border-slate-700 transition"
-            >
-              Cancelar
-            </button>
-            <button
-              onClick={finishWorkout}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
-            >
-              <Save className="w-4 h-4" />
-              <span>Finalizar Treino</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className={`p-2.5 rounded-xl ${isTimerRunning ? 'bg-amber-500/20 text-amber-400' : 'bg-slate-800 text-slate-400'}`}>
-              <Clock className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs text-slate-400">Cronômetro de Descanso</div>
-              <div className="text-2xl font-mono font-bold text-white">{formatTimer(restSeconds)}</div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {[45, 60, 90, 120, 180].map((sec) => (
-              <button
-                key={sec}
-                onClick={() => startRestTimer(sec)}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition"
-              >
-                {sec}s
-              </button>
-            ))}
-            {isTimerRunning && (
-              <button
-                onClick={() => {
-                  setIsTimerRunning(false);
-                  setRestSeconds(0);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-400 text-xs font-semibold border border-red-500/30 transition"
-              >
-                Parar
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="space-y-4">
-          {activeWorkout.exercises.map((ex, exIdx) => (
-            <div key={ex.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-              <div className="p-4 border-b border-slate-800 flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-white">{ex.name}</h3>
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {(ex.prescription || []).map((p, pIdx) => (
-                      <span
-                        key={pIdx}
-                        className={`text-[10px] px-2 py-0.5 rounded border font-medium ${getSetBadgeStyle(p.type)}`}
-                      >
-                        {p.label}: {p.count}x {p.reps} ({p.rest})
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    setVideoModal({ name: ex.name, videoUrl: ex.videoUrl || '' });
-                    setCustomVideoInput(ex.videoUrl || '');
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/30 text-xs font-semibold transition shrink-0"
-                >
-                  <Video className="w-4 h-4" />
-                  <span className="hidden sm:inline">Ver vídeo</span>
-                </button>
-              </div>
-
-              <div className="p-3 sm:p-4 space-y-2.5">
-                <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-slate-400 uppercase px-1">
-                  <div className="col-span-4 sm:col-span-4">Série / Meta</div>
-                  <div className="col-span-3 text-center">Carga (kg)</div>
-                  <div className="col-span-3 text-center">Reps</div>
-                  <div className="col-span-2 text-center">OK</div>
-                </div>
-
-                {ex.sets.map((s, setIdx) => (
-                  <div
-                    key={s.id}
-                    className={`grid grid-cols-12 gap-2 items-center p-2 rounded-xl border transition ${
-                      s.completed
-                        ? 'bg-emerald-500/10 border-emerald-500/30'
-                        : 'bg-slate-800/40 border-slate-800'
-                    }`}
-                  >
-                    <div className="col-span-4 sm:col-span-4">
-                      <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${getSetBadgeStyle(s.type)}`}>
-                        {s.label}
-                      </span>
-                      <div className="text-[11px] text-slate-400 mt-0.5 pl-0.5">
-                        {s.targetReps} reps
-                      </div>
-                    </div>
-                    <div className="col-span-3">
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        placeholder="kg"
-                        value={s.weight}
-                        onChange={(e) => updateSetField(exIdx, setIdx, 'weight', e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-2 text-center text-white text-sm font-semibold focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                    <div className="col-span-3">
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        placeholder="reps"
-                        value={s.reps}
-                        onChange={(e) => updateSetField(exIdx, setIdx, 'reps', e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-2 text-center text-white text-sm font-semibold focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                    <div className="col-span-2 flex justify-center">
-                      <button
-                        onClick={() => toggleSetComplete(exIdx, setIdx)}
-                        className={`p-2 rounded-xl transition ${
-                          s.completed
-                            ? 'text-emerald-400 bg-emerald-500/20'
-                            : 'text-slate-500 hover:text-slate-300 bg-slate-800'
-                        }`}
-                      >
-                        {s.completed ? <CheckCircle2 className="w-5 h-5" /> : <Circle className="w-5 h-5" />}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-
-                <button
-                  onClick={() => addExtraSet(exIdx)}
-                  className="w-full py-2 mt-1 rounded-xl border border-dashed border-slate-700 hover:border-slate-500 text-slate-400 hover:text-slate-200 text-xs font-medium flex items-center justify-center gap-1 transition"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Adicionar série extra
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
-  // ==========================================
-  // RENDER: CORPO & SAÚDE
-  // ==========================================
-  const renderBody = () => (
-    <div className="space-y-5 pb-24 md:pb-8">
-      <div>
-        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">
-          Corpo & Saúde
-        </h1>
-        <p className="text-slate-400 text-xs sm:text-sm mt-1">
-          Acompanhe peso, massa muscular esquelética e % de gordura com gráficos e alertas automáticos
-        </p>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-        {[
-          { key: 'weight', label: 'Peso Corporal', unit: 'kg', icon: Scale, color: 'text-sky-400' },
-          { key: 'muscleMass', label: 'Massa Muscular', unit: 'kg', icon: Activity, color: 'text-emerald-400' },
-          { key: 'bodyFat', label: '% de Gordura', unit: '%', icon: HeartPulse, color: 'text-amber-400' }
-        ].map((m) => {
-          const data = latestBodyMetrics[m.key];
-          const Icon = m.icon;
-          return (
-            <div key={m.key} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
-              <div className="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
-                <span>{m.label}</span>
-                <Icon className={`w-4 h-4 ${m.color}`} />
-              </div>
-              <div className="text-2xl sm:text-3xl font-bold text-white">
-                {data.current !== null ? data.current : '--'} <span className="text-xs font-normal text-slate-400">{m.unit}</span>
-              </div>
-              {data.diff !== null && (
-                <div className={`text-[11px] font-semibold mt-1 ${data.diff > 0 ? 'text-emerald-400' : data.diff < 0 ? 'text-sky-400' : 'text-slate-400'}`}>
-                  {data.diff > 0 ? `+${data.diff}` : data.diff} {m.unit} vs anterior
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Alertas e Parabéns */}
-      {bodyInsights.length > 0 && (
-        <div className="space-y-2.5">
-          {bodyInsights.map((insight, idx) => (
-            <div
-              key={idx}
-              className={`rounded-2xl p-4 border text-xs sm:text-sm ${
-                insight.type === 'success'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                  : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-              }`}
-            >
-              <div className="font-bold">{insight.title}</div>
-              <p className="opacity-90 mt-0.5">{insight.message}</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Formulário */}
-      <form onSubmit={handleAddBodyMetric} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <Plus className="w-4 h-4 text-emerald-400" />
-          <h2 className="text-base font-bold text-white">Registrar Nova Medição</h2>
-        </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Data</label>
-            <input
-              type="date"
-              value={metricDate}
-              onChange={(e) => setMetricDate(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Peso (kg)</label>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="Ex.: 78.5"
-              value={metricWeight}
-              onChange={(e) => setMetricWeight(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Massa Muscular (kg)</label>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="Ex.: 36.2"
-              value={metricMuscle}
-              onChange={(e) => setMetricMuscle(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">% de Gordura</label>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="Ex.: 14.8"
-              value={metricFat}
-              onChange={(e) => setMetricFat(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-        </div>
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
-          >
-            <Save className="w-4 h-4" />
-            <span>Salvar Medição</span>
-          </button>
-        </div>
-      </form>
-
-      {/* Gráfico */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
-          <h2 className="text-base font-bold text-white">Gráfico de Evolução Corporal</h2>
-          <select
-            value={selectedBodyChart}
-            onChange={(e) => setSelectedBodyChart(e.target.value)}
-            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
-          >
-            <option value="weight">Peso (kg)</option>
-            <option value="muscleMass">Massa Muscular (kg)</option>
-            <option value="bodyFat">% de Gordura</option>
-          </select>
-        </div>
-        {bodyChartData.length === 0 ? (
-          <div className="h-44 flex items-center justify-center text-xs sm:text-sm text-slate-400 border border-dashed border-slate-800 rounded-xl">
-            Registre medições para acompanhar o gráfico de evolução.
-          </div>
-        ) : (
-          <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={bodyChartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="date" stroke="#64748b" fontSize={12} />
-                <YAxis stroke="#64748b" fontSize={12} domain={['auto', 'auto']} />
-                <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }} />
-                <Line type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4, fill: '#10b981' }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </div>
-
-      {/* Histórico */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
-        <h2 className="text-base font-bold text-white">Histórico de Medições</h2>
-        {bodyMetrics.length === 0 ? (
-          <div className="py-8 text-center text-slate-400 text-xs sm:text-sm border border-dashed border-slate-800 rounded-xl">
-            Nenhuma medição registrada ainda.
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {[...bodyMetrics].reverse().map((item) => (
-              <div key={item.id} className="bg-slate-800/50 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-white">
-                  {new Date(item.date).toLocaleDateString('pt-BR')}
-                </span>
-                <div className="flex items-center gap-3 text-slate-300 font-medium">
-                  {item.weight !== null && item.weight !== undefined && <span><strong className="text-sky-400">{item.weight}</strong> kg</span>}
-                  {item.muscleMass !== null && item.muscleMass !== undefined && <span><strong className="text-emerald-400">{item.muscleMass}</strong> kg músc.</span>}
-                  {item.bodyFat !== null && item.bodyFat !== undefined && <span><strong className="text-amber-400">{item.bodyFat}</strong>% gord.</span>}
+                  <span className="px-3 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 text-xs font-bold border border-emerald-500/30">
+                    {item.totalVolume.toLocaleString('pt-BR')} kg volume
+                  </span>
+                  <span className="px-3 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs font-medium">
+                    {item.completedSets} séries
+                  </span>
                   <button
                     type="button"
-                    onClick={() => handleDeleteBodyMetric(item.id)}
-                    title="Excluir medição"
+                    onClick={() => handleDeleteWorkout(item.id)}
+                    title="Excluir treino"
                     className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -2351,27 +1947,72 @@ export default function App() {
             />
           </div>
           <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Calorias (kcal)</label>
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">
+              Calorias (auto via MET)
+            </label>
             <input
               type="text"
               inputMode="numeric"
-              placeholder="Ex.: 250"
+              placeholder={
+                cardioDuration
+                  ? `~${estimateCardioCalories(cardioType, cardioDuration, latestBodyMetrics.weight.current || 75)} kcal`
+                  : 'Opcional'
+              }
               value={cardioCalories}
               onChange={(e) => setCardioCalories(e.target.value)}
               className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
         </div>
-        <div className="flex justify-end">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <span className="text-[11px] text-slate-400">
+            Peso usado no cálculo MET:{' '}
+            <strong className="text-slate-200">
+              {latestBodyMetrics.weight.current ? `${latestBodyMetrics.weight.current} kg (aba Corpo)` : '75 kg (padrão)'}
+            </strong>
+          </span>
           <button
             type="submit"
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
+            className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
           >
             <Save className="w-4 h-4" />
             <span>Salvar Cardio</span>
           </button>
         </div>
       </form>
+
+      {/* Gráfico de Cardio */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
+          <h2 className="text-base font-bold text-white">Gráfico de Evolução de Cardio</h2>
+          <select
+            value={selectedCardioChart}
+            onChange={(e) => setSelectedCardioChart(e.target.value)}
+            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
+          >
+            <option value="duration">Tempo (min)</option>
+            <option value="distance">Distância (km)</option>
+            <option value="calories">Calorias (kcal)</option>
+          </select>
+        </div>
+        {cardioChartData.length === 0 ? (
+          <div className="h-44 flex items-center justify-center text-xs sm:text-sm text-slate-400 border border-dashed border-slate-800 rounded-xl">
+            Registre sessões de cardio para acompanhar o gráfico.
+          </div>
+        ) : (
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={cardioChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="date" stroke="#64748b" fontSize={12} />
+                <YAxis stroke="#64748b" fontSize={12} domain={['auto', 'auto']} />
+                <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }} />
+                <Line type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4, fill: '#10b981' }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
 
       {/* Histórico */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
