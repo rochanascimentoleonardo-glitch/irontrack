@@ -541,7 +541,13 @@ const parseRestToSeconds = (restStr) => {
 // ==========================================
 export default function App() {
   const [user, setUser] = useState(null);
-  const [syncId, setSyncId] = useState(() => localStorage.getItem('irontrack_sync_id') || '');
+  const [syncId, setSyncId] = useState(() => {
+    try {
+      return localStorage.getItem('irontrack_sync_id') || '';
+    } catch {
+      return '';
+    }
+  });
   const [syncIdInput, setSyncIdInput] = useState('');
   const [isSynced, setIsSynced] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -594,13 +600,18 @@ export default function App() {
         await signInAnonymously(auth);
       } catch (err) {
         console.error('Erro na autenticação:', err);
+        showToast('Erro ao conectar com o Firebase. Verifique o Login Anônimo.', 'error');
       }
     };
     initAuth();
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
-      if (currentUser && !localStorage.getItem('irontrack_sync_id')) {
-        setSyncId(currentUser.uid);
+      try {
+        if (currentUser && !localStorage.getItem('irontrack_sync_id')) {
+          setSyncId(currentUser.uid);
+        }
+      } catch {
+        if (currentUser) setSyncId(currentUser.uid);
       }
     });
     return () => unsubscribe();
@@ -612,6 +623,7 @@ export default function App() {
   useEffect(() => {
     if (!activeUid || !db) return;
 
+    setIsSynced(false);
     const splitsDocRef = doc(db, 'artifacts', appId, 'users', activeUid, 'settings', 'splits');
     const unsubSplits = onSnapshot(
       splitsDocRef,
@@ -619,13 +631,17 @@ export default function App() {
         if (snap.exists() && Array.isArray(snap.data().items)) {
           setSplits(snap.data().items);
         } else {
-          setDoc(splitsDocRef, { items: DEFAULT_SPLITS }).catch((err) =>
-            console.error('Erro ao inicializar divisões:', err)
-          );
+          setDoc(splitsDocRef, { items: DEFAULT_SPLITS }).catch((err) => {
+            console.error('Erro ao inicializar divisões:', err);
+            showToast('Erro de permissão no Firebase. Verifique as regras do Firestore.', 'error');
+          });
         }
         setIsSynced(true);
       },
-      (err) => console.error('Erro ao sincronizar divisões:', err)
+      (err) => {
+        console.error('Erro ao sincronizar divisões:', err);
+        showToast('Falha ao conectar no Firestore. Verifique sua internet ou as Regras.', 'error');
+      }
     );
 
     const historyColRef = collection(db, 'artifacts', appId, 'users', activeUid, 'workouts');
@@ -635,6 +651,7 @@ export default function App() {
         const items = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
         items.sort((a, b) => new Date(a.date) - new Date(b.date));
         setHistory(items);
+        setIsSynced(true);
       },
       (err) => console.error('Erro ao sincronizar histórico:', err)
     );
@@ -993,10 +1010,20 @@ export default function App() {
       showToast('Cole um ID válido para vincular.', 'error');
       return;
     }
-    localStorage.setItem('irontrack_sync_id', trimmed);
+    try {
+      localStorage.setItem('irontrack_sync_id', trimmed);
+    } catch {
+      // Ignore storage error
+    }
     setSyncId(trimmed);
     setSyncIdInput('');
     showToast('Conta vinculada! Sincronizando dados...', 'success');
+  };
+
+  const handleResetSyncId = () => {
+    localStorage.removeItem('irontrack_sync_id');
+    setSyncId(user?.uid || '');
+    showToast('Voltando para o ID original deste aparelho.', 'info');
   };
 
   // ==========================================
@@ -1643,6 +1670,14 @@ export default function App() {
               >
                 Vincular ID
               </button>
+              {syncId && user && syncId !== user.uid && (
+                <button
+                  onClick={handleResetSyncId}
+                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition shrink-0"
+                >
+                  Resetar ID
+                </button>
+              )}
             </div>
           </div>
         )}
