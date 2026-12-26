@@ -541,6 +541,8 @@ const parseRestToSeconds = (restStr) => {
 // ==========================================
 export default function App() {
   const [user, setUser] = useState(null);
+  const [syncId, setSyncId] = useState(() => localStorage.getItem('irontrack_sync_id') || '');
+  const [syncIdInput, setSyncIdInput] = useState('');
   const [isSynced, setIsSynced] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [splits, setSplits] = useState(DEFAULT_SPLITS);
@@ -597,15 +599,20 @@ export default function App() {
     initAuth();
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
+      if (currentUser && !localStorage.getItem('irontrack_sync_id')) {
+        setSyncId(currentUser.uid);
+      }
     });
     return () => unsubscribe();
   }, []);
 
+  const activeUid = syncId || user?.uid;
+
   // 2) Sincronização em tempo real de Divisões e Histórico
   useEffect(() => {
-    if (!user || !db) return;
+    if (!activeUid || !db) return;
 
-    const splitsDocRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'splits');
+    const splitsDocRef = doc(db, 'artifacts', appId, 'users', activeUid, 'settings', 'splits');
     const unsubSplits = onSnapshot(
       splitsDocRef,
       (snap) => {
@@ -621,7 +628,7 @@ export default function App() {
       (err) => console.error('Erro ao sincronizar divisões:', err)
     );
 
-    const historyColRef = collection(db, 'artifacts', appId, 'users', user.uid, 'workouts');
+    const historyColRef = collection(db, 'artifacts', appId, 'users', activeUid, 'workouts');
     const unsubHistory = onSnapshot(
       historyColRef,
       (snap) => {
@@ -636,13 +643,13 @@ export default function App() {
       unsubSplits();
       unsubHistory();
     };
-  }, [user]);
+  }, [activeUid]);
 
   const persistSplits = async (nextSplits) => {
     setSplits(nextSplits);
-    if (user && db) {
+    if (activeUid && db) {
       try {
-        const splitsDocRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'splits');
+        const splitsDocRef = doc(db, 'artifacts', appId, 'users', activeUid, 'settings', 'splits');
         await setDoc(splitsDocRef, { items: nextSplits });
       } catch (err) {
         console.error('Erro ao salvar divisões:', err);
@@ -863,9 +870,9 @@ export default function App() {
       exercises: activeWorkout.exercises
     };
 
-    if (user && db) {
+    if (activeUid && db) {
       try {
-        const historyColRef = collection(db, 'artifacts', appId, 'users', user.uid, 'workouts');
+        const historyColRef = collection(db, 'artifacts', appId, 'users', activeUid, 'workouts');
         await addDoc(historyColRef, newRecord);
       } catch (err) {
         console.error('Erro ao salvar treino na nuvem:', err);
@@ -955,8 +962,8 @@ export default function App() {
         const parsed = JSON.parse(e.target.result);
         if (parsed.splits) await persistSplits(parsed.splits);
         if (parsed.history && Array.isArray(parsed.history)) {
-          if (user && db) {
-            const historyColRef = collection(db, 'artifacts', appId, 'users', user.uid, 'workouts');
+          if (activeUid && db) {
+            const historyColRef = collection(db, 'artifacts', appId, 'users', activeUid, 'workouts');
             for (const item of parsed.history) {
               const { id, ...rest } = item;
               await addDoc(historyColRef, rest);
@@ -978,6 +985,18 @@ export default function App() {
   const resetToDefaultSplits = () => {
     persistSplits(DEFAULT_SPLITS);
     showToast('Ficha Além da Genética 2.0 restaurada!', 'success');
+  };
+
+  const handleLinkSyncId = () => {
+    const trimmed = syncIdInput.trim();
+    if (!trimmed) {
+      showToast('Cole um ID válido para vincular.', 'error');
+      return;
+    }
+    localStorage.setItem('irontrack_sync_id', trimmed);
+    setSyncId(trimmed);
+    setSyncIdInput('');
+    showToast('Conta vinculada! Sincronizando dados...', 'success');
   };
 
   // ==========================================
@@ -1593,21 +1612,38 @@ export default function App() {
           </span>
         </div>
 
-        {user && (
-          <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 mt-1">
-            <div className="min-w-0">
-              <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">ID da sua conta</div>
-              <div className="text-xs font-mono text-slate-200 break-all mt-0.5">{user.uid}</div>
+        {activeUid && (
+          <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col gap-3 mt-1">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">ID da sua conta ativa</div>
+                <div className="text-xs font-mono text-slate-200 break-all mt-0.5">{activeUid}</div>
+              </div>
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(activeUid);
+                  showToast('ID copiado!', 'success');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition shrink-0 self-start sm:self-center"
+              >
+                Copiar ID
+              </button>
             </div>
-            <button
-              onClick={() => {
-                navigator.clipboard?.writeText(user.uid);
-                showToast('ID copiado!', 'success');
-              }}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition shrink-0 self-start sm:self-center"
-            >
-              Copiar ID
-            </button>
+            <div className="pt-2.5 border-t border-slate-800/80 flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={syncIdInput}
+                onChange={(e) => setSyncIdInput(e.target.value)}
+                placeholder="Cole aqui o ID do outro aparelho..."
+                className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+              />
+              <button
+                onClick={handleLinkSyncId}
+                className="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition shrink-0"
+              >
+                Vincular ID
+              </button>
+            </div>
           </div>
         )}
       </div>
