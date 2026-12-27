@@ -461,6 +461,18 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const appId = 'irontrack-prod';
 
+// Histórico extraído do PDF do OKOK (uso único, sem botão)
+const INITIAL_OKOK_METRICS = [
+  { date: '2026-10-22T15:45:00.000Z', weight: 76.05, muscleMass: 32.6, bodyFat: 18.2, source: 'OKOK' },
+  { date: '2026-10-29T11:38:00.000Z', weight: 77.25, muscleMass: 32.8, bodyFat: 18.9, source: 'OKOK' },
+  { date: '2026-11-03T15:47:00.000Z', weight: 76.45, muscleMass: 32.7, bodyFat: 18.5, source: 'OKOK' },
+  { date: '2026-11-10T16:57:00.000Z', weight: 77.30, muscleMass: 32.8, bodyFat: 19.0, source: 'OKOK' },
+  { date: '2026-11-16T16:54:00.000Z', weight: 78.80, muscleMass: 33.1, bodyFat: 19.8, source: 'OKOK' },
+  { date: '2026-11-23T16:28:00.000Z', weight: 80.30, muscleMass: 33.3, bodyFat: 20.6, source: 'OKOK' },
+  { date: '2026-12-01T08:39:00.000Z', weight: 80.80, muscleMass: 33.4, bodyFat: 20.8, source: 'OKOK' },
+  { date: '2026-12-08T13:24:00.000Z', weight: 80.55, muscleMass: 33.4, bodyFat: 20.7, source: 'OKOK' }
+];
+
 // ==========================================
 // HELPERS
 // ==========================================
@@ -709,6 +721,23 @@ export default function App() {
         const items = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
         items.sort((a, b) => new Date(a.date) - new Date(b.date));
         setBodyMetrics(items);
+
+        // Importa automaticamente os dados do OKOK apenas 1 vez (sem botão na interface)
+        try {
+          const alreadyImported = localStorage.getItem(`irontrack_okok_imported_v1_${activeUid}`);
+          if (!alreadyImported) {
+            localStorage.setItem(`irontrack_okok_imported_v1_${activeUid}`, 'true');
+            const existingDates = new Set(items.map((i) => String(i.date).slice(0, 10)));
+            const toInsert = INITIAL_OKOK_METRICS.filter((m) => !existingDates.has(m.date.slice(0, 10)));
+            if (toInsert.length > 0) {
+              Promise.all(toInsert.map((entry) => addDoc(metricsColRef, entry)))
+                .then(() => showToast(`${toInsert.length} medições do OKOK carregadas!`, 'success'))
+                .catch((err) => console.error('Erro ao importar OKOK:', err));
+            }
+          }
+        } catch (err) {
+          console.error('Erro na verificação de importação OKOK:', err);
+        }
       },
       (err) => console.error('Erro ao sincronizar métricas corporais:', err)
     );
