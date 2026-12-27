@@ -31,7 +31,8 @@ import {
   RefreshCw,
   LogOut,
   FileText,
-  Bell
+  Bell,
+  Pencil
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -620,6 +621,7 @@ export default function App() {
   const [cardioCalories, setCardioCalories] = useState('');
   const [cardioDate, setCardioDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedCardioChart, setSelectedCardioChart] = useState('duration');
+  const [editingCardioId, setEditingCardioId] = useState(null);
 
   // Treino Ativo
   const [activeWorkout, setActiveWorkout] = useState(null);
@@ -963,12 +965,12 @@ export default function App() {
 
     return insights;
   }, [history]);
-
-  // Divisões já concluídas na semana atual
+  // Divisões já concluídas na semana atual (Segunda a Domingo)
   const completedSplitIdsThisWeek = useMemo(() => {
     const startOfWeek = new Date();
     startOfWeek.setHours(0, 0, 0, 0);
-    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
+    const diffToMonday = startOfWeek.getDay() === 0 ? 6 : startOfWeek.getDay() - 1;
+    startOfWeek.setDate(startOfWeek.getDate() - diffToMonday);
     const set = new Set();
     history.forEach((h) => {
       if (new Date(h.date).getTime() >= startOfWeek.getTime()) {
@@ -1001,12 +1003,12 @@ export default function App() {
     });
     return set;
   }, [cardioLogs]);
-
-  // Dias da semana (0-6) que tiveram treino concluído na semana atual
+  // Dias da semana (0-6) que tiveram treino concluído na semana atual (Segunda a Domingo)
   const completedDayIndexesThisWeek = useMemo(() => {
     const startOfWeek = new Date();
     startOfWeek.setHours(0, 0, 0, 0);
-    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
+    const diffToMonday = startOfWeek.getDay() === 0 ? 6 : startOfWeek.getDay() - 1;
+    startOfWeek.setDate(startOfWeek.getDate() - diffToMonday);
     const set = new Set();
     history.forEach((h) => {
       const d = new Date(h.date);
@@ -1581,6 +1583,27 @@ export default function App() {
       calories: finalCalories,
       caloriesEstimated: manualCal === null && autoCal !== null
     };
+    if (editingCardioId) {
+      if (activeUid && db && !String(editingCardioId).startsWith('cd-')) {
+        try {
+          await setDoc(doc(db, 'artifacts', appId, 'users', activeUid, 'cardio', editingCardioId), newEntry, { merge: true });
+        } catch (err) {
+          console.error('Erro ao atualizar cardio:', err);
+          showToast('Erro ao atualizar cardio na nuvem.', 'error');
+          return;
+        }
+      } else {
+        setCardioLogs((prev) =>
+          prev.map((item) => (item.id === editingCardioId ? { ...newEntry, id: editingCardioId } : item))
+        );
+      }
+      setEditingCardioId(null);
+      setCardioDuration('');
+      setCardioDistance('');
+      setCardioCalories('');
+      showToast('Cardio atualizado com sucesso!', 'success');
+      return;
+    }
     if (activeUid && db) {
       try {
         await addDoc(collection(db, 'artifacts', appId, 'users', activeUid, 'cardio'), newEntry);
@@ -1601,6 +1624,39 @@ export default function App() {
         : 'Cardio registrado com sucesso!',
       'success'
     );
+  };
+
+  const handleEditCardio = (item) => {
+    setEditingCardioId(item.id);
+    setCardioType(item.type || 'Esteira');
+    setCardioDuration(item.duration !== null && item.duration !== undefined ? String(item.duration) : '');
+    setCardioDistance(item.distance !== null && item.distance !== undefined ? String(item.distance) : '');
+    setCardioCalories(item.calories !== null && item.calories !== undefined ? String(item.calories) : '');
+    setCardioDate(item.date ? new Date(item.date).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10));
+    showToast('Editando registro de cardio. Altere os campos e clique em Atualizar.', 'info');
+  };
+
+  const handleCancelEditCardio = () => {
+    setEditingCardioId(null);
+    setCardioDuration('');
+    setCardioDistance('');
+    setCardioCalories('');
+    setCardioDate(new Date().toISOString().slice(0, 10));
+  };
+
+  const handleDeleteCardio = async (id) => {
+    if (activeUid && db && !String(id).startsWith('cd-')) {
+      try {
+        await deleteDoc(doc(db, 'artifacts', appId, 'users', activeUid, 'cardio', id));
+        showToast('Cardio removido.', 'info');
+      } catch (err) {
+        console.error('Erro ao excluir cardio:', err);
+        showToast('Erro ao excluir cardio.', 'error');
+      }
+    } else {
+      setCardioLogs((prev) => prev.filter((item) => item.id !== id));
+      showToast('Cardio removido.', 'info');
+    }
   };
 
   const handleDeleteWorkout = async (id) => {
@@ -2369,7 +2425,18 @@ export default function App() {
       </div>
 
       <form onSubmit={handleAddCardio} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-        <h2 className="text-base font-bold text-white">Novo Cardio</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-bold text-white">{editingCardioId ? 'Editar Cardio' : 'Novo Cardio'}</h2>
+          {editingCardioId && (
+            <button
+              type="button"
+              onClick={handleCancelEditCardio}
+              className="text-xs font-medium text-slate-400 hover:text-white"
+            >
+              Cancelar edição
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label className="text-[11px] font-medium text-slate-400 block mb-1">Data</label>
@@ -2429,7 +2496,7 @@ export default function App() {
           className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
         >
           <Save className="w-4 h-4" />
-          <span>Salvar</span>
+          <span>{editingCardioId ? 'Atualizar' : 'Salvar'}</span>
         </button>
       </form>
 
@@ -2519,18 +2586,31 @@ export default function App() {
                   <div className="text-sm font-semibold text-white">{item.type}</div>
                   <div className="text-[11px] text-slate-400">
                     {new Date(item.date).toLocaleDateString('pt-BR')}
-                    {item.duration ? ` • ${item.duration} min` : ''}
-                    {item.distance ? ` • ${item.distance} km` : ''}
-                    {item.calories ? ` • ${item.calories} kcal${item.caloriesEstimated ? ' (est.)' : ''}` : ''}
+                    {item.duration !== null && item.duration !== undefined ? ` • ${item.duration} min` : ''}
+                    {item.distance !== null && item.distance !== undefined ? ` • ${item.distance} km` : ''}
+                    {item.calories !== null && item.calories !== undefined
+                      ? ` • ${item.calories} kcal${item.caloriesEstimated ? ' (est.)' : ''}`
+                      : ''}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteCardio(item.id)}
-                  className="p-2 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleEditCardio(item)}
+                    title="Editar cardio"
+                    className="p-2 rounded-lg text-slate-500 hover:text-sky-400 hover:bg-sky-500/10 transition"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCardio(item.id)}
+                    title="Excluir cardio"
+                    className="p-2 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
