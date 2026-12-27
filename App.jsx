@@ -18,6 +18,7 @@ import {
   Upload,
   RotateCcw,
   ChevronRight,
+  ChevronLeft,
   Award,
   Save,
   Settings,
@@ -26,12 +27,18 @@ import {
   Activity,
   HeartPulse,
   Trash2,
-  Zap
+  Zap,
+  RefreshCw,
+  LogOut,
+  FileText,
+  Bell
 } from 'lucide-react';
 import {
   ResponsiveContainer,
   LineChart,
   Line,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -39,7 +46,7 @@ import {
 } from 'recharts';
 
 // ==========================================
-// AGENDA SEMANAL AJUSTADA
+// AGENDA SEMANAL
 // ==========================================
 const WEEKLY_SCHEDULE = [
   { dayIndex: 1, dayLabel: 'Segunda', splitId: 'upper', label: 'Upper (Superior)' },
@@ -52,7 +59,7 @@ const WEEKLY_SCHEDULE = [
 ];
 
 // ==========================================
-// FICHA COMPLETA: ALÉM DA GENÉTICA 2.0 (PDF)
+// FICHA COMPLETA: ALÉM DA GENÉTICA 2.0
 // ==========================================
 const DEFAULT_SPLITS = [
   {
@@ -446,6 +453,31 @@ const DEFAULT_SPLITS = [
   }
 ];
 
+// Histórico inicial importado uma única vez do PDF do OKOK
+const OKOK_SEED_METRICS = [
+  { date: '2026-10-22T15:45:00.000Z', weight: 76.05, muscleMass: 32.6, bodyFat: 18.2, source: 'OKOK' },
+  { date: '2026-10-29T11:38:00.000Z', weight: 77.25, muscleMass: 32.8, bodyFat: 18.9, source: 'OKOK' },
+  { date: '2026-11-03T15:47:00.000Z', weight: 76.45, muscleMass: 32.7, bodyFat: 18.5, source: 'OKOK' },
+  { date: '2026-11-10T16:57:00.000Z', weight: 77.30, muscleMass: 32.8, bodyFat: 19.0, source: 'OKOK' },
+  { date: '2026-11-16T16:54:00.000Z', weight: 78.80, muscleMass: 33.1, bodyFat: 19.8, source: 'OKOK' },
+  { date: '2026-11-23T16:28:00.000Z', weight: 80.30, muscleMass: 33.3, bodyFat: 20.6, source: 'OKOK' },
+  { date: '2026-12-01T08:39:00.000Z', weight: 80.80, muscleMass: 33.4, bodyFat: 20.8, source: 'OKOK' },
+  { date: '2026-12-08T13:24:00.000Z', weight: 80.55, muscleMass: 33.4, bodyFat: 20.7, source: 'OKOK' }
+];
+
+const MOOD_OPTIONS = [
+  { value: 'otimo', label: 'Ótimo', emoji: '😁' },
+  { value: 'bom', label: 'Bom', emoji: '🙂' },
+  { value: 'normal', label: 'Normal', emoji: '😐' },
+  { value: 'cansado', label: 'Cansado', emoji: '😫' },
+  { value: 'estressado', label: 'Estressado', emoji: '😤' }
+];
+
+const getMoodLabel = (val) => {
+  const found = MOOD_OPTIONS.find((m) => m.value === val);
+  return found ? `${found.emoji} ${found.label}` : '';
+};
+
 // Inicialização da persistência em nuvem
 const firebaseConfig = {
   apiKey: "AIzaSyC3rqyw7EmGKglRhQR42ZcULmR2NQSSUoE",
@@ -460,18 +492,6 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const appId = 'irontrack-prod';
-
-// Histórico extraído do PDF do OKOK (uso único, sem botão)
-const INITIAL_OKOK_METRICS = [
-  { date: '2026-10-22T15:45:00.000Z', weight: 76.05, muscleMass: 32.6, bodyFat: 18.2, source: 'OKOK' },
-  { date: '2026-10-29T11:38:00.000Z', weight: 77.25, muscleMass: 32.8, bodyFat: 18.9, source: 'OKOK' },
-  { date: '2026-11-03T15:47:00.000Z', weight: 76.45, muscleMass: 32.7, bodyFat: 18.5, source: 'OKOK' },
-  { date: '2026-11-10T16:57:00.000Z', weight: 77.30, muscleMass: 32.8, bodyFat: 19.0, source: 'OKOK' },
-  { date: '2026-11-16T16:54:00.000Z', weight: 78.80, muscleMass: 33.1, bodyFat: 19.8, source: 'OKOK' },
-  { date: '2026-11-23T16:28:00.000Z', weight: 80.30, muscleMass: 33.3, bodyFat: 20.6, source: 'OKOK' },
-  { date: '2026-12-01T08:39:00.000Z', weight: 80.80, muscleMass: 33.4, bodyFat: 20.8, source: 'OKOK' },
-  { date: '2026-12-08T13:24:00.000Z', weight: 80.55, muscleMass: 33.4, bodyFat: 20.7, source: 'OKOK' }
-];
 
 // ==========================================
 // HELPERS
@@ -500,7 +520,6 @@ const calculateEpley1RM = (weight, reps) => {
   return Math.round(w * (1 + r / 30) * 10) / 10;
 };
 
-// Valores médios de MET por atividade para cálculo automático de kcal
 const CARDIO_METS = {
   'Esteira': 7.0,
   'Bicicleta': 6.0,
@@ -591,7 +610,7 @@ export default function App() {
   const [metricMuscle, setMetricMuscle] = useState('');
   const [metricFat, setMetricFat] = useState('');
   const [metricDate, setMetricDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [selectedBodyChart, setSelectedBodyChart] = useState('weight');
+  const [selectedBodyChart, setSelectedBodyChart] = useState('all');
 
   // Cardio
   const [cardioLogs, setCardioLogs] = useState([]);
@@ -606,6 +625,12 @@ export default function App() {
   const [activeWorkout, setActiveWorkout] = useState(null);
   const [selectedProgressExercise, setSelectedProgressExercise] = useState('Supino reto máquina ou Smith');
 
+  // Calendário mensal no painel
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+
   // Cronômetro de Descanso
   const [restSeconds, setRestSeconds] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
@@ -615,27 +640,28 @@ export default function App() {
   const [inactiveMinutes, setInactiveMinutes] = useState(0);
   const [inactivityAlertSent, setInactivityAlertSent] = useState(false);
 
-  // Modal de Vídeo
+  // Modais e Notificações
   const [videoModal, setVideoModal] = useState(null);
   const [customVideoInput, setCustomVideoInput] = useState('');
+  const [showNotifPanel, setShowNotifPanel] = useState(false);
 
-  // Modal de Adicionar Exercício
   const [showAddExModal, setShowAddExModal] = useState(null);
   const [newExName, setNewExName] = useState('');
   const [newExVideo, setNewExVideo] = useState('');
   const [newExWorkingSets, setNewExWorkingSets] = useState(2);
   const [newExReps, setNewExReps] = useState('6-10');
 
-  // Modal de Motivo da Queda de Rendimento
   const [dropReasonModal, setDropReasonModal] = useState(null);
   const [dropReasonTag, setDropReasonTag] = useState('Sono ruim');
   const [dropReasonNote, setDropReasonNote] = useState('');
 
-  // Toast de Feedback
+  const [moodModal, setMoodModal] = useState(null); // { phase: 'before'|'after', split? }
+  const [selectedMood, setSelectedMood] = useState('bom');
+  const [moodNote, setMoodNote] = useState('');
+  const [confirmExitModal, setConfirmExitModal] = useState(false);
+
   const [toast, setToast] = useState(null);
   const fileInputRef = useRef(null);
-
-  // Controle de divisões expandidas (todas iniciam minimizadas)
   const [expandedSplits, setExpandedSplits] = useState({});
 
   const toggleSplitExpand = (splitId) => {
@@ -677,7 +703,7 @@ export default function App() {
 
   const activeUid = syncId || user?.uid;
 
-  // 2) Sincronização em tempo real de Divisões e Histórico
+  // 2) Sincronização em tempo real
   useEffect(() => {
     if (!activeUid || !db) return;
 
@@ -691,15 +717,11 @@ export default function App() {
         } else {
           setDoc(splitsDocRef, { items: DEFAULT_SPLITS }).catch((err) => {
             console.error('Erro ao inicializar divisões:', err);
-            showToast('Erro de permissão no Firebase. Verifique as regras do Firestore.', 'error');
           });
         }
         setIsSynced(true);
       },
-      (err) => {
-        console.error('Erro ao sincronizar divisões:', err);
-        showToast('Falha ao conectar no Firestore. Verifique sua internet ou as Regras.', 'error');
-      }
+      (err) => console.error('Erro ao sincronizar divisões:', err)
     );
 
     const historyColRef = collection(db, 'artifacts', appId, 'users', activeUid, 'workouts');
@@ -722,21 +744,19 @@ export default function App() {
         items.sort((a, b) => new Date(a.date) - new Date(b.date));
         setBodyMetrics(items);
 
-        // Importa automaticamente os dados do OKOK apenas 1 vez (sem botão na interface)
+        // Importação única e invisível do histórico OKOK
         try {
-          const alreadyImported = localStorage.getItem(`irontrack_okok_imported_v1_${activeUid}`);
-          if (!alreadyImported) {
-            localStorage.setItem(`irontrack_okok_imported_v1_${activeUid}`, 'true');
-            const existingDates = new Set(items.map((i) => String(i.date).slice(0, 10)));
-            const toInsert = INITIAL_OKOK_METRICS.filter((m) => !existingDates.has(m.date.slice(0, 10)));
-            if (toInsert.length > 0) {
-              Promise.all(toInsert.map((entry) => addDoc(metricsColRef, entry)))
-                .then(() => showToast(`${toInsert.length} medições do OKOK carregadas!`, 'success'))
-                .catch((err) => console.error('Erro ao importar OKOK:', err));
-            }
+          if (!localStorage.getItem('irontrack_okok_imported_v1')) {
+            localStorage.setItem('irontrack_okok_imported_v1', '1');
+            const existingDates = new Set(items.map((it) => String(it.date).slice(0, 10)));
+            OKOK_SEED_METRICS.forEach((entry) => {
+              if (!existingDates.has(entry.date.slice(0, 10))) {
+                addDoc(metricsColRef, entry).catch(() => {});
+              }
+            });
           }
-        } catch (err) {
-          console.error('Erro na verificação de importação OKOK:', err);
+        } catch {
+          // Ignore storage error
         }
       },
       (err) => console.error('Erro ao sincronizar métricas corporais:', err)
@@ -789,14 +809,13 @@ export default function App() {
     return () => clearInterval(interval);
   }, [isTimerRunning, restSeconds]);
 
-  // Monitor de inatividade (alerta após 10 minutos sem registro no treino ativo)
+  // Monitor de inatividade (alerta após 10 minutos sem registro)
   useEffect(() => {
     if (!activeWorkout || !lastActivityAt) {
       setInactiveMinutes(0);
       setInactivityAlertSent(false);
       return;
     }
-
     const interval = setInterval(() => {
       const diffMins = Math.floor((Date.now() - lastActivityAt) / 60000);
       setInactiveMinutes(diffMins);
@@ -806,7 +825,6 @@ export default function App() {
         showToast(`Você está há ${diffMins} min sem registrar séries!`, 'info');
       }
     }, 15000);
-
     return () => clearInterval(interval);
   }, [activeWorkout, lastActivityAt, inactivityAlertSent]);
 
@@ -891,7 +909,7 @@ export default function App() {
     return '';
   };
 
-  // Diagnóstico do Personal Virtual (compara o último treino de cada divisão com o anterior)
+  // Diagnóstico do Personal Virtual
   const coachInsights = useMemo(() => {
     const insights = [];
     const bySplit = {};
@@ -946,11 +964,192 @@ export default function App() {
     return insights;
   }, [history]);
 
-  // Salvar motivo da queda de rendimento no treino
+  // Divisões já concluídas na semana atual
+  const completedSplitIdsThisWeek = useMemo(() => {
+    const startOfWeek = new Date();
+    startOfWeek.setHours(0, 0, 0, 0);
+    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
+    const set = new Set();
+    history.forEach((h) => {
+      if (new Date(h.date).getTime() >= startOfWeek.getTime()) {
+        set.add(h.splitId);
+      }
+    });
+    return set;
+  }, [history]);
+
+  // Datas com treino (para o calendário mensal)
+  const workoutDateSet = useMemo(() => {
+    const set = new Set();
+    history.forEach((h) => {
+      const d = new Date(h.date);
+      if (!Number.isNaN(d.getTime())) {
+        set.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+      }
+    });
+    return set;
+  }, [history]);
+
+  // Dados do Cardio
+  const cardioStats = useMemo(() => {
+    const now = Date.now();
+    const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
+    const recent = cardioLogs.filter((c) => new Date(c.date).getTime() >= sevenDaysAgo);
+    return {
+      sessions7d: recent.length,
+      minutes7d: Math.round(recent.reduce((acc, c) => acc + (Number(c.duration) || 0), 0)),
+      totalMinutes: Math.round(cardioLogs.reduce((acc, c) => acc + (Number(c.duration) || 0), 0)),
+      totalDistance: Math.round(cardioLogs.reduce((acc, c) => acc + (Number(c.distance) || 0), 0) * 10) / 10,
+      totalCalories: Math.round(cardioLogs.reduce((acc, c) => acc + (Number(c.calories) || 0), 0))
+    };
+  }, [cardioLogs]);
+
+  const cardioChartData = useMemo(() => {
+    return cardioLogs
+      .filter((item) => item[selectedCardioChart] !== null && item[selectedCardioChart] !== undefined)
+      .map((item) => ({
+        date: new Date(item.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+        value: Number(item[selectedCardioChart])
+      }));
+  }, [cardioLogs, selectedCardioChart]);
+
+  const weeklyCardioChartData = useMemo(() => {
+    const byWeek = {};
+    cardioLogs.forEach((item) => {
+      const d = new Date(item.date);
+      if (Number.isNaN(d.getTime())) return;
+      const startOfWeek = new Date(d);
+      startOfWeek.setDate(d.getDate() - d.getDay());
+      const key = startOfWeek.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+      byWeek[key] = (byWeek[key] || 0) + (Number(item.duration) || 0);
+    });
+    return Object.entries(byWeek).map(([week, minutes]) => ({ week, minutes: Math.round(minutes) }));
+  }, [cardioLogs]);
+
+  // Dados mais recentes de composição corporal
+  const latestBodyMetrics = useMemo(() => {
+    const getLastAndPrev = (key) => {
+      const valid = bodyMetrics.filter((item) => item[key] !== null && item[key] !== undefined && !Number.isNaN(Number(item[key])));
+      if (valid.length === 0) return { current: null, prev: null, diff: null, date: null };
+      const current = valid[valid.length - 1];
+      const prev = valid.length > 1 ? valid[valid.length - 2] : null;
+      const diff = prev ? Math.round((Number(current[key]) - Number(prev[key])) * 100) / 100 : null;
+      return { current: Number(current[key]), prev: prev ? Number(prev[key]) : null, diff, date: current.date };
+    };
+    return {
+      weight: getLastAndPrev('weight'),
+      muscleMass: getLastAndPrev('muscleMass'),
+      bodyFat: getLastAndPrev('bodyFat')
+    };
+  }, [bodyMetrics]);
+
+  const bodyChartData = useMemo(() => {
+    return bodyMetrics.map((item) => ({
+      date: new Date(item.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+      weight: item.weight !== null && item.weight !== undefined ? Number(item.weight) : null,
+      muscleMass: item.muscleMass !== null && item.muscleMass !== undefined ? Number(item.muscleMass) : null,
+      bodyFat: item.bodyFat !== null && item.bodyFat !== undefined ? Number(item.bodyFat) : null
+    }));
+  }, [bodyMetrics]);
+
+  const bodyInsights = useMemo(() => {
+    const insights = [];
+    const { weight, muscleMass, bodyFat } = latestBodyMetrics;
+
+    if (muscleMass.diff !== null) {
+      if (muscleMass.diff > 0) {
+        insights.push({
+          type: 'success',
+          title: 'Parabéns! Ganho de Massa Muscular',
+          message: `Você ganhou +${muscleMass.diff.toFixed(1)} kg de massa muscular esquelética em relação à última medição.`
+        });
+      } else if (muscleMass.diff < 0) {
+        insights.push({
+          type: 'warning',
+          title: 'Alerta: Queda na Massa Muscular',
+          message: `Sua massa muscular caiu ${Math.abs(muscleMass.diff).toFixed(1)} kg desde a última medição. Revise proteínas e sono.`
+        });
+      }
+    }
+
+    if (bodyFat.diff !== null) {
+      if (bodyFat.diff < 0) {
+        insights.push({
+          type: 'success',
+          title: 'Parabéns! Redução de Gordura',
+          message: `Seu percentual de gordura baixou ${Math.abs(bodyFat.diff).toFixed(1)}% desde a última medição.`
+        });
+      } else if (bodyFat.diff > 0) {
+        insights.push({
+          type: 'warning',
+          title: 'Alerta: Aumento no % de Gordura',
+          message: `Seu percentual de gordura subiu +${bodyFat.diff.toFixed(1)}% em relação à medição anterior.`
+        });
+      }
+    }
+
+    if (weight.diff !== null && muscleMass.diff !== null && bodyFat.diff !== null) {
+      if (muscleMass.diff > 0 && bodyFat.diff < 0) {
+        insights.unshift({
+          type: 'success',
+          title: 'Recomposição Corporal!',
+          message: 'Você ganhou massa muscular e reduziu gordura ao mesmo tempo.'
+        });
+      }
+    }
+
+    return insights;
+  }, [latestBodyMetrics]);
+
+  // Relatório Semanal Consolidado
+  const weeklyReport = useMemo(() => {
+    const now = Date.now();
+    const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
+    const recentWorkouts = history.filter((h) => new Date(h.date).getTime() >= sevenDaysAgo);
+    const totalVolume = recentWorkouts.reduce((acc, h) => acc + (Number(h.totalVolume) || 0), 0);
+    const totalMinutes = recentWorkouts.reduce((acc, h) => acc + (Number(h.durationMinutes) || 0), 0);
+    const moods = recentWorkouts
+      .filter((h) => h.moodBefore || h.moodAfter)
+      .map((h) => `${h.splitName}: ${h.moodBefore ? getMoodLabel(h.moodBefore) : '—'} → ${h.moodAfter ? getMoodLabel(h.moodAfter) : '—'}`);
+
+    const positives = [];
+    const warnings = [];
+    if (recentWorkouts.length >= 4) positives.push(`${recentWorkouts.length} treinos concluídos nos últimos 7 dias.`);
+    else if (recentWorkouts.length > 0) warnings.push(`Apenas ${recentWorkouts.length} treino(s) nos últimos 7 dias.`);
+    if (cardioStats.minutes7d >= 60) positives.push(`Ótimo cardio: ${cardioStats.minutes7d} min na semana.`);
+    if (latestBodyMetrics.muscleMass.diff > 0) positives.push(`Ganho de +${latestBodyMetrics.muscleMass.diff} kg de massa muscular.`);
+    if (latestBodyMetrics.bodyFat.diff < 0) positives.push(`Redução de ${Math.abs(latestBodyMetrics.bodyFat.diff)}% de gordura.`);
+    if (latestBodyMetrics.bodyFat.diff > 0) warnings.push(`Aumento de +${latestBodyMetrics.bodyFat.diff}% no % de gordura.`);
+    if (latestBodyMetrics.muscleMass.diff < 0) warnings.push(`Queda de ${Math.abs(latestBodyMetrics.muscleMass.diff)} kg na massa muscular.`);
+
+    return {
+      workoutsCount: recentWorkouts.length,
+      totalVolume: Math.round(totalVolume),
+      totalMinutes: Math.round(totalMinutes),
+      cardioMinutes: cardioStats.minutes7d,
+      moods,
+      positives,
+      warnings
+    };
+  }, [history, cardioStats, latestBodyMetrics]);
+
+  // Verifica se há relatório semanal pronto para baixar (a cada 7 dias)
+  const reportReady = useMemo(() => {
+    if (history.length === 0) return false;
+    try {
+      const lastGen = localStorage.getItem('irontrack_last_report_date');
+      if (!lastGen) return true;
+      const diffDays = (Date.now() - new Date(lastGen).getTime()) / (1000 * 60 * 60 * 24);
+      return diffDays >= 7;
+    } catch {
+      return false;
+    }
+  }, [history]);
+
+  // Salvar motivo da queda de rendimento
   const handleSaveDropReason = async (e) => {
     e.preventDefault();
     if (!dropReasonModal?.workoutId) return;
-
     const payload = {
       tag: dropReasonTag,
       note: dropReasonNote.trim(),
@@ -979,8 +1178,14 @@ export default function App() {
     showToast('Motivo da queda registrado!', 'success');
   };
 
-  // Iniciar Treino
-  const startWorkout = (split) => {
+  // Iniciar fluxo de treino (abre check-in de humor antes)
+  const requestStartWorkout = (split) => {
+    setSelectedMood('bom');
+    setMoodNote('');
+    setMoodModal({ phase: 'before', split });
+  };
+
+  const confirmStartWorkout = (split, moodBeforeVal, moodBeforeNoteVal) => {
     const sessionExercises = split.exercises.map((ex) => {
       const presc = ex.prescription && ex.prescription.length > 0
         ? ex.prescription
@@ -990,7 +1195,7 @@ export default function App() {
       presc.forEach((p) => {
         const qty = typeof p.count === 'number' ? p.count : parseInt(String(p.count), 10) || 1;
         for (let i = 0; i < qty; i++) {
-          let suggestedWeight = getLastWeightForExercise(ex.name, p.type);
+          const suggestedWeight = getLastWeightForExercise(ex.name, p.type);
           generatedSets.push({
             id: `${ex.id}-${p.type}-${i}-${Date.now()}`,
             type: p.type,
@@ -1017,14 +1222,26 @@ export default function App() {
       splitId: split.id,
       splitName: split.name,
       startTime: new Date().toISOString(),
+      moodBefore: moodBeforeVal || null,
+      moodBeforeNote: moodBeforeNoteVal?.trim() || '',
       exercises: sessionExercises
     });
+    setMoodModal(null);
     touchWorkoutActivity();
     setActiveTab('workout');
     showToast(`Treino ${split.shortName} iniciado!`, 'success');
   };
 
-  // Atualizar valor de série no treino ativo
+  const exitActiveWorkout = () => {
+    setConfirmExitModal(false);
+    setActiveWorkout(null);
+    setIsTimerRunning(false);
+    setRestSeconds(0);
+    setLastActivityAt(null);
+    setInactiveMinutes(0);
+    showToast('Você saiu do treino sem salvar.', 'info');
+  };
+
   const updateSetField = (exIndex, setIndex, field, value) => {
     touchWorkoutActivity();
     setActiveWorkout((prev) => {
@@ -1037,7 +1254,6 @@ export default function App() {
     });
   };
 
-  // Concluir série e disparar cronômetro
   const toggleSetComplete = (exIndex, setIndex) => {
     touchWorkoutActivity();
     setActiveWorkout((prev) => {
@@ -1055,7 +1271,6 @@ export default function App() {
     });
   };
 
-  // Adicionar série extra no treino ativo
   const addExtraSet = (exIndex) => {
     touchWorkoutActivity();
     setActiveWorkout((prev) => {
@@ -1077,8 +1292,24 @@ export default function App() {
     });
   };
 
-  // Finalizar e salvar treino
-  const finishWorkout = async () => {
+  const requestFinishWorkout = () => {
+    if (!activeWorkout) return;
+    let completedSetsCount = 0;
+    activeWorkout.exercises.forEach((ex) => {
+      ex.sets.forEach((s) => {
+        if (s.completed) completedSetsCount++;
+      });
+    });
+    if (completedSetsCount === 0) {
+      showToast('Marque pelo menos 1 série como concluída antes de salvar.', 'error');
+      return;
+    }
+    setSelectedMood('otimo');
+    setMoodNote('');
+    setMoodModal({ phase: 'after' });
+  };
+
+  const confirmFinishWorkout = async (moodAfterVal, noteVal) => {
     if (!activeWorkout) return;
     let totalVolume = 0;
     let completedSetsCount = 0;
@@ -1091,15 +1322,20 @@ export default function App() {
       });
     });
 
-    if (completedSetsCount === 0) {
-      showToast('Marque pelo menos 1 série como concluída antes de salvar.', 'error');
-      return;
-    }
+    const durationMinutes = activeWorkout.startTime
+      ? Math.max(1, Math.round((Date.now() - new Date(activeWorkout.startTime).getTime()) / 60000))
+      : null;
 
     const newRecord = {
       splitId: activeWorkout.splitId,
       splitName: activeWorkout.splitName,
       date: new Date().toISOString(),
+      startTime: activeWorkout.startTime,
+      durationMinutes,
+      moodBefore: activeWorkout.moodBefore || null,
+      moodBeforeNote: activeWorkout.moodBeforeNote || '',
+      moodAfter: moodAfterVal || null,
+      notes: noteVal?.trim() || '',
       totalVolume: Math.round(totalVolume),
       completedSets: completedSetsCount,
       exercises: activeWorkout.exercises
@@ -1118,14 +1354,14 @@ export default function App() {
       setHistory((prev) => [...prev, { ...newRecord, id: `session-${Date.now()}` }]);
     }
 
+    setMoodModal(null);
     setActiveWorkout(null);
     setIsTimerRunning(false);
     setRestSeconds(0);
     setActiveTab('dashboard');
-    showToast(`Treino salvo na nuvem! Volume total: ${Math.round(totalVolume)} kg`, 'success');
+    showToast(`Treino salvo! ${durationMinutes || 0} min • ${Math.round(totalVolume)} kg`, 'success');
   };
 
-  // Salvar link de vídeo customizado
   const handleSaveVideoUrl = () => {
     if (!videoModal) return;
     const trimmed = customVideoInput.trim();
@@ -1148,7 +1384,6 @@ export default function App() {
     showToast('Link de vídeo salvo!', 'success');
   };
 
-  // Adicionar exercício em uma divisão
   const handleAddExerciseToSplit = (e) => {
     e.preventDefault();
     if (!showAddExModal || !newExName.trim()) return;
@@ -1174,9 +1409,8 @@ export default function App() {
     showToast('Exercício adicionado à divisão!', 'success');
   };
 
-  // Exportar JSON
   const exportJSON = () => {
-    const data = JSON.stringify({ splits, history }, null, 2);
+    const data = JSON.stringify({ splits, history, bodyMetrics, cardioLogs }, null, 2);
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1187,7 +1421,6 @@ export default function App() {
     showToast('Backup JSON exportado!', 'success');
   };
 
-  // Importar JSON
   const importJSON = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -1216,7 +1449,6 @@ export default function App() {
     event.target.value = '';
   };
 
-  // Resetar para ficha padrão
   const resetToDefaultSplits = () => {
     persistSplits(DEFAULT_SPLITS);
     showToast('Ficha Além da Genética 2.0 restaurada!', 'success');
@@ -1239,27 +1471,20 @@ export default function App() {
   };
 
   const handleResetSyncId = () => {
-    try {
-      localStorage.removeItem('irontrack_sync_id');
-    } catch {
-      // Ignore storage error
-    }
+    localStorage.removeItem('irontrack_sync_id');
     setSyncId(user?.uid || '');
     showToast('Voltando para o ID original deste aparelho.', 'info');
   };
 
-  // Salvar medição corporal manual
   const handleAddBodyMetric = async (e) => {
     e.preventDefault();
     const w = metricWeight ? Number(String(metricWeight).replace(',', '.')) : null;
     const m = metricMuscle ? Number(String(metricMuscle).replace(',', '.')) : null;
     const f = metricFat ? Number(String(metricFat).replace(',', '.')) : null;
-
     if (!w && !m && !f) {
       showToast('Preencha pelo menos um valor (peso, músculo ou gordura).', 'error');
       return;
     }
-
     const newEntry = {
       date: metricDate ? new Date(`${metricDate}T12:00:00`).toISOString() : new Date().toISOString(),
       weight: w,
@@ -1267,11 +1492,9 @@ export default function App() {
       bodyFat: f,
       source: 'Manual'
     };
-
     if (activeUid && db) {
       try {
-        const metricsColRef = collection(db, 'artifacts', appId, 'users', activeUid, 'bodyMetrics');
-        await addDoc(metricsColRef, newEntry);
+        await addDoc(collection(db, 'artifacts', appId, 'users', activeUid, 'bodyMetrics'), newEntry);
       } catch (err) {
         console.error('Erro ao salvar medição corporal:', err);
         showToast('Erro ao salvar medição na nuvem.', 'error');
@@ -1280,14 +1503,12 @@ export default function App() {
     } else {
       setBodyMetrics((prev) => [...prev, { ...newEntry, id: `bm-${Date.now()}` }]);
     }
-
     setMetricWeight('');
     setMetricMuscle('');
     setMetricFat('');
     showToast('Medição corporal salva na nuvem!', 'success');
   };
 
-  // Excluir medição corporal
   const handleDeleteBodyMetric = async (id) => {
     if (activeUid && db && !String(id).startsWith('bm-')) {
       try {
@@ -1303,39 +1524,18 @@ export default function App() {
     }
   };
 
-  // Dados mais recentes e gráfico de composição corporal
-  const latestBodyMetrics = useMemo(() => {
-    const getLastAndPrev = (key) => {
-      const valid = bodyMetrics.filter((item) => item[key] !== null && item[key] !== undefined && !Number.isNaN(Number(item[key])));
-      if (valid.length === 0) return { current: null, prev: null, diff: null, date: null };
-      const current = valid[valid.length - 1];
-      const prev = valid.length > 1 ? valid[valid.length - 2] : null;
-      const diff = prev ? Math.round((Number(current[key]) - Number(prev[key])) * 100) / 100 : null;
-      return { current: Number(current[key]), prev: prev ? Number(prev[key]) : null, diff, date: current.date };
-    };
-    return {
-      weight: getLastAndPrev('weight'),
-      muscleMass: getLastAndPrev('muscleMass'),
-      bodyFat: getLastAndPrev('bodyFat')
-    };
-  }, [bodyMetrics]);
-
-  // Salvar sessão de cardio
   const handleAddCardio = async (e) => {
     e.preventDefault();
     const dur = cardioDuration ? Number(String(cardioDuration).replace(',', '.')) : null;
     const dist = cardioDistance ? Number(String(cardioDistance).replace(',', '.')) : null;
     const manualCal = cardioCalories ? Number(String(cardioCalories).replace(',', '.')) : null;
-
     if (!dur && !dist && !manualCal) {
       showToast('Preencha pelo menos tempo, distância ou calorias.', 'error');
       return;
     }
-
     const activeWeight = latestBodyMetrics.weight.current || 75;
     const autoCal = manualCal === null && dur ? estimateCardioCalories(cardioType, dur, activeWeight) : null;
     const finalCalories = manualCal !== null ? manualCal : autoCal;
-
     const newEntry = {
       type: cardioType.trim() || 'Cardio',
       date: cardioDate ? new Date(`${cardioDate}T12:00:00`).toISOString() : new Date().toISOString(),
@@ -1344,11 +1544,9 @@ export default function App() {
       calories: finalCalories,
       caloriesEstimated: manualCal === null && autoCal !== null
     };
-
     if (activeUid && db) {
       try {
-        const cardioColRef = collection(db, 'artifacts', appId, 'users', activeUid, 'cardio');
-        await addDoc(cardioColRef, newEntry);
+        await addDoc(collection(db, 'artifacts', appId, 'users', activeUid, 'cardio'), newEntry);
       } catch (err) {
         console.error('Erro ao salvar cardio:', err);
         showToast('Erro ao salvar cardio na nuvem.', 'error');
@@ -1357,7 +1555,6 @@ export default function App() {
     } else {
       setCardioLogs((prev) => [...prev, { ...newEntry, id: `cd-${Date.now()}` }]);
     }
-
     setCardioDuration('');
     setCardioDistance('');
     setCardioCalories('');
@@ -1369,7 +1566,6 @@ export default function App() {
     );
   };
 
-  // Excluir treino salvo no histórico
   const handleDeleteWorkout = async (id) => {
     if (activeUid && db && !String(id).startsWith('session-')) {
       try {
@@ -1385,7 +1581,6 @@ export default function App() {
     }
   };
 
-  // Excluir sessão de cardio
   const handleDeleteCardio = async (id) => {
     if (activeUid && db && !String(id).startsWith('cd-')) {
       try {
@@ -1401,451 +1596,532 @@ export default function App() {
     }
   };
 
-  const cardioStats = useMemo(() => {
-    const now = Date.now();
-    const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
-    const recent = cardioLogs.filter((c) => new Date(c.date).getTime() >= sevenDaysAgo);
-    return {
-      sessions7d: recent.length,
-      minutes7d: Math.round(recent.reduce((acc, c) => acc + (Number(c.duration) || 0), 0)),
-      totalMinutes: Math.round(cardioLogs.reduce((acc, c) => acc + (Number(c.duration) || 0), 0)),
-      totalDistance: Math.round(cardioLogs.reduce((acc, c) => acc + (Number(c.distance) || 0), 0) * 10) / 10,
-      totalCalories: Math.round(cardioLogs.reduce((acc, c) => acc + (Number(c.calories) || 0), 0))
-    };
-  }, [cardioLogs]);
-
-  const cardioChartData = useMemo(() => {
-    return cardioLogs
-      .filter((item) => item[selectedCardioChart] !== null && item[selectedCardioChart] !== undefined)
-      .map((item) => ({
-        date: new Date(item.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
-        value: Number(item[selectedCardioChart])
-      }));
-  }, [cardioLogs, selectedCardioChart]);
-
-  const bodyChartData = useMemo(() => {
-    return bodyMetrics
-      .filter((item) => item[selectedBodyChart] !== null && item[selectedBodyChart] !== undefined)
-      .map((item) => ({
-        date: new Date(item.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
-        value: Number(item[selectedBodyChart])
-      }));
-  }, [bodyMetrics, selectedBodyChart]);
-
-  // Análise automática de avanços e alertas com base nas duas últimas medições
-  const bodyInsights = useMemo(() => {
-    const insights = [];
-    const { weight, muscleMass, bodyFat } = latestBodyMetrics;
-
-    if (muscleMass.diff !== null) {
-      if (muscleMass.diff > 0) {
-        insights.push({
-          type: 'success',
-          title: 'Parabéns! Ganho de Massa Muscular',
-          message: `Você ganhou +${muscleMass.diff.toFixed(1)} kg de massa muscular esquelética em relação à última medição. Continue firme na sobrecarga progressiva!`
-        });
-      } else if (muscleMass.diff < 0) {
-        insights.push({
-          type: 'warning',
-          title: 'Alerta: Queda na Massa Muscular',
-          message: `Sua massa muscular caiu ${Math.abs(muscleMass.diff).toFixed(1)} kg desde a última medição. Vale revisar ingestão de proteínas, sono e recuperação.`
-        });
-      }
+  // Gera o Relatório Semanal em formato PDF
+  const handleDownloadWeeklyReportPDF = () => {
+    try {
+      localStorage.setItem('irontrack_last_report_date', new Date().toISOString());
+    } catch {
+      // Ignore storage error
     }
 
-    if (bodyFat.diff !== null) {
-      if (bodyFat.diff < 0) {
-        insights.push({
-          type: 'success',
-          title: 'Parabéns! Redução de Gordura',
-          message: `Seu percentual de gordura baixou ${Math.abs(bodyFat.diff).toFixed(1)}% desde a última medição. Excelente consistência!`
-        });
-      } else if (bodyFat.diff > 0) {
-        insights.push({
-          type: 'warning',
-          title: 'Alerta: Aumento no % de Gordura',
-          message: `Seu percentual de gordura subiu +${bodyFat.diff.toFixed(1)}% em relação à medição anterior. Fique atento à dieta se o foco for definição.`
-        });
-      }
+    const periodEnd = new Date().toLocaleDateString('pt-BR');
+    const periodStart = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toLocaleDateString('pt-BR');
+    const positivesHtml = weeklyReport.positives.length
+      ? weeklyReport.positives.map((p) => `<li>${p}</li>`).join('')
+      : '<li>Continue mantendo a consistência!</li>';
+    const warningsHtml = weeklyReport.warnings.length
+      ? weeklyReport.warnings.map((w) => `<li>${w}</li>`).join('')
+      : '<li>Nenhum alerta nesta semana.</li>';
+    const moodsHtml = weeklyReport.moods.length
+      ? weeklyReport.moods.map((m) => `<li>${m}</li>`).join('')
+      : '<li>Sem check-ins de humor registrados nesta semana.</li>';
+
+    const win = window.open('', '_blank');
+    if (!win) {
+      showToast('Permita pop-ups no navegador para gerar o PDF.', 'error');
+      return;
     }
 
-    if (weight.diff !== null && muscleMass.diff !== null && bodyFat.diff !== null) {
-      if (muscleMass.diff > 0 && bodyFat.diff < 0) {
-        insights.unshift({
-          type: 'success',
-          title: 'Recomposição Corporal!',
-          message: 'Você ganhou massa muscular e reduziu gordura ao mesmo tempo. Esse é o melhor cenário possível!'
-        });
-      }
-    }
-
-    return insights;
-  }, [latestBodyMetrics]);
+    win.document.write(`
+      <!DOCTYPE html>
+      <html lang="pt-BR">
+      <head>
+        <meta charset="UTF-8" />
+        <title>Relatório Semanal IronTrack (${periodStart} - ${periodEnd})</title>
+        <style>
+          body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; padding: 32px; max-width: 720px; margin: 0 auto; }
+          h1 { margin: 0 0 4px; color: #059669; }
+          .sub { color: #64748b; font-size: 13px; margin-bottom: 24px; }
+          .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+          .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; }
+          .label { font-size: 11px; color: #64748b; }
+          .val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+          h2 { font-size: 15px; margin: 20px 0 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+          ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+        </style>
+      </head>
+      <body>
+        <h1>IronTrack — Relatório Semanal</h1>
+        <div class="sub">Período: ${periodStart} até ${periodEnd}</div>
+        <div class="grid">
+          <div class="card"><div class="label">Treinos</div><div class="val">${weeklyReport.workoutsCount}</div></div>
+          <div class="card"><div class="label">Tempo Total</div><div class="val">${weeklyReport.totalMinutes} min</div></div>
+          <div class="card"><div class="label">Volume Total</div><div class="val">${weeklyReport.totalVolume.toLocaleString('pt-BR')} kg</div></div>
+          <div class="card"><div class="label">Cardio</div><div class="val">${weeklyReport.cardioMinutes} min</div></div>
+        </div>
+        <h2>Composição Corporal Atual</h2>
+        <ul>
+          <li>Peso atual: <strong>${latestBodyMetrics.weight.current ?? '--'} kg</strong></li>
+          <li>Massa muscular esquelética: <strong>${latestBodyMetrics.muscleMass.current ?? '--'} kg</strong></li>
+          <li>Percentual de gordura: <strong>${latestBodyMetrics.bodyFat.current ?? '--'}%</strong></li>
+        </ul>
+        <h2>Pontos Positivos</h2>
+        <ul>${positivesHtml}</ul>
+        <h2>Pontos de Atenção</h2>
+        <ul>${warningsHtml}</ul>
+        <h2>Check-in de Humor</h2>
+        <ul>${moodsHtml}</ul>
+        <script>window.onload = function() { window.print(); };</script>
+      </body>
+      </html>
+    `);
+    win.document.close();
+    showToast('Relatório pronto! Selecione "Salvar como PDF".', 'success');
+  };
 
   // ==========================================
   // RENDER: DASHBOARD
   // ==========================================
-  const renderDashboard = () => (
-    <div className="space-y-5 pb-24 md:pb-8">
-      <div className="flex items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-3">
-          <div className="md:hidden w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center text-slate-950 shadow-lg shadow-emerald-500/20 shrink-0">
-            <Dumbbell className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-lg md:text-3xl font-bold text-white tracking-tight leading-tight">
-              <span className="md:hidden">IronTrack</span>
-              <span className="hidden md:inline">Painel de Performance</span>
-            </h1>
-            <p className="text-slate-400 text-[11px] md:text-sm mt-0.5 md:mt-1">
-              <span className="md:hidden">Seu progresso na academia</span>
-              <span className="hidden md:inline">Além da Genética 2.0 • Sobrecarga progressiva</span>
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {isSynced && (
-            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30">
-              <Cloud className="w-3 h-3" />
-              Salvo na nuvem
-            </span>
-          )}
-          <span className="md:hidden text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-            Genética 2.0
-          </span>
-        </div>
-      </div>
+  const renderDashboard = () => {
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const firstDayWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const monthLabel = calendarMonth.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    const todayStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
-            <span className="truncate">Cardio (7 dias)</span>
-            <Zap className="w-4 h-4 text-emerald-400 shrink-0" />
-          </div>
-          <div className="text-xl sm:text-3xl font-bold text-white leading-tight">
-            {cardioStats.minutes7d} <span className="text-xs font-normal text-slate-400">min</span>
-          </div>
-          <div className="text-[10px] sm:text-xs text-slate-500 mt-1">{cardioStats.sessions7d} sessões</div>
-        </div>
+    const calendarCells = [];
+    for (let i = 0; i < firstDayWeekday; i++) calendarCells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) calendarCells.push(d);
 
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
-            <span className="truncate">Peso Atual</span>
-            <Scale className="w-4 h-4 text-sky-400 shrink-0" />
+    return (
+      <div className="space-y-5 pb-24 md:pb-8">
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-3">
+            <div className="md:hidden w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center text-slate-950 shadow-lg shadow-emerald-500/20 shrink-0">
+              <Dumbbell className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-lg md:text-3xl font-bold text-white tracking-tight leading-tight">
+                <span className="md:hidden">IronTrack</span>
+                <span className="hidden md:inline">Painel de Performance</span>
+              </h1>
+              <p className="text-slate-400 text-[11px] md:text-sm mt-0.5 md:mt-1">
+                <span className="md:hidden">Seu progresso na academia</span>
+                <span className="hidden md:inline">Além da Genética 2.0 • Sobrecarga progressiva</span>
+              </p>
+            </div>
           </div>
-          <div className="text-xl sm:text-3xl font-bold text-white leading-tight">
-            {latestBodyMetrics.weight.current !== null ? latestBodyMetrics.weight.current : '--'}{' '}
-            <span className="text-xs font-normal text-slate-400">kg</span>
-          </div>
-          <div className="text-[10px] sm:text-xs text-slate-500 mt-1">
-            {latestBodyMetrics.weight.diff !== null
-              ? `${latestBodyMetrics.weight.diff > 0 ? `+${latestBodyMetrics.weight.diff}` : latestBodyMetrics.weight.diff} kg vs anterior`
-              : 'Última medição'}
-          </div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
-            <span className="truncate">Volume Total</span>
-            <TrendingUp className="w-4 h-4 text-sky-400 shrink-0" />
-          </div>
-          <div className="text-xl sm:text-3xl font-bold text-white leading-tight">
-            {stats.totalVolume.toLocaleString('pt-BR')} <span className="text-xs font-normal text-slate-400">kg</span>
-          </div>
-          <div className="text-[10px] sm:text-xs text-slate-500 mt-1">Carga × Reps</div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
-            <span className="truncate">Maior 1RM Est.</span>
-            <Award className="w-4 h-4 text-amber-400 shrink-0" />
-          </div>
-          <div className="text-xl sm:text-3xl font-bold text-white leading-tight">
-            {stats.bestPR} <span className="text-xs font-normal text-slate-400">kg</span>
-          </div>
-          <div className="text-[10px] sm:text-xs text-slate-500 mt-1">Fórmula Epley</div>
-        </div>
-      </div>
-
-      {/* Personal Virtual: Análise de Rendimento */}
-      {coachInsights.length > 0 && (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <Activity className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
-            <h2 className="text-base sm:text-lg font-semibold text-white">Personal Virtual</h2>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {coachInsights.map((insight, idx) => (
-              <div
-                key={idx}
-                className={`rounded-xl p-3.5 border text-xs sm:text-sm ${
-                  insight.type === 'success'
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                    : insight.type === 'warning'
-                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                    : 'bg-sky-500/10 border-sky-500/30 text-sky-300'
-                }`}
-              >
-                <div className="font-bold">{insight.title}</div>
-                <p className="opacity-90 mt-1 text-xs">{insight.message}</p>
-                {insight.type === 'warning' && (
-                  <div className="mt-2.5 pt-2.5 border-t border-amber-500/20 flex flex-col gap-2">
-                    {insight.dropReason ? (
-                      <div className="text-[11px] bg-amber-500/15 rounded-lg p-2 border border-amber-500/25">
-                        <span className="font-bold text-amber-200">Motivo registrado: {insight.dropReason.tag}</span>
-                        {insight.dropReason.note && (
-                          <p className="mt-0.5 opacity-90">{insight.dropReason.note}</p>
-                        )}
-                      </div>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDropReasonModal(insight);
-                        setDropReasonTag(insight.dropReason?.tag || 'Sono ruim');
-                        setDropReasonNote(insight.dropReason?.note || '');
-                      }}
-                      className="self-start text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/30 transition"
-                    >
-                      {insight.dropReason ? 'Editar motivo' : 'Registrar motivo'}
-                    </button>
+          <div className="relative flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              title="Atualizar dados"
+              className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-white transition"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowNotifPanel((prev) => !prev)}
+              title="Notificações"
+              className="relative p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-white transition"
+            >
+              <Bell className="w-4 h-4" />
+              {reportReady && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sky-400 ring-2 ring-slate-900" />
+              )}
+            </button>
+            {showNotifPanel && (
+              <div className="absolute right-0 top-12 w-72 bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-3.5 z-40 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white">Notificações</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowNotifPanel(false)}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                {reportReady ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNotifPanel(false);
+                      setActiveTab('settings');
+                    }}
+                    className="w-full text-left p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30 hover:bg-sky-500/20 transition"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold text-sky-300">
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>Relatório Semanal pronto!</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Toque para ir em Ajustes e baixar o PDF.
+                    </p>
+                  </button>
+                ) : (
+                  <div className="text-xs text-slate-400 py-2 text-center">
+                    Nenhuma notificação nova.
                   </div>
                 )}
               </div>
-            ))}
+            )}
+            {isSynced && (
+              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30">
+                <Cloud className="w-3 h-3" />
+                Nuvem
+              </span>
+            )}
           </div>
         </div>
-      )}
 
-      {/* Agenda Semanal */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
-        <div className="flex items-center justify-between mb-3.5">
-          <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
-            <h2 className="text-base sm:text-lg font-semibold text-white">Agenda Semanal</h2>
+        {/* KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
+              <span className="truncate">Cardio (7 dias)</span>
+              <Zap className="w-4 h-4 text-emerald-400 shrink-0" />
+            </div>
+            <div className="text-xl sm:text-3xl font-bold text-white leading-tight">
+              {cardioStats.minutes7d} <span className="text-xs font-normal text-slate-400">min</span>
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500 mt-1">{cardioStats.sessions7d} sessões</div>
           </div>
-          <span className="text-[11px] text-slate-400">Toque p/ iniciar</span>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
+              <span className="truncate">Peso Atual</span>
+              <Scale className="w-4 h-4 text-sky-400 shrink-0" />
+            </div>
+            <div className="text-xl sm:text-3xl font-bold text-white leading-tight">
+              {latestBodyMetrics.weight.current !== null ? latestBodyMetrics.weight.current : '--'}{' '}
+              <span className="text-xs font-normal text-slate-400">kg</span>
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500 mt-1">
+              {latestBodyMetrics.weight.diff !== null
+                ? `${latestBodyMetrics.weight.diff > 0 ? `+${latestBodyMetrics.weight.diff}` : latestBodyMetrics.weight.diff} kg vs anterior`
+                : 'Última medição'}
+            </div>
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
+              <span className="truncate">Volume Total</span>
+              <TrendingUp className="w-4 h-4 text-sky-400 shrink-0" />
+            </div>
+            <div className="text-xl sm:text-3xl font-bold text-white leading-tight">
+              {stats.totalVolume.toLocaleString('pt-BR')} <span className="text-xs font-normal text-slate-400">kg</span>
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500 mt-1">Carga × Reps</div>
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
+              <span className="truncate">Maior 1RM Est.</span>
+              <Award className="w-4 h-4 text-amber-400 shrink-0" />
+            </div>
+            <div className="text-xl sm:text-3xl font-bold text-white leading-tight">
+              {stats.bestPR} <span className="text-xs font-normal text-slate-400">kg</span>
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500 mt-1">Fórmula Epley</div>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3">
-          {WEEKLY_SCHEDULE.map((item) => {
-            const isToday = item.dayIndex === todayDayIndex;
-            const splitObj = item.splitId ? splits.find((s) => s.id === item.splitId) : null;
-            return (
-              <button
-                key={item.dayLabel}
-                onClick={() => splitObj && startWorkout(splitObj)}
-                disabled={!splitObj}
-                className={`text-left p-3 rounded-xl border transition flex flex-col justify-between min-h-[78px] sm:min-h-[92px] ${
-                  isToday
-                    ? 'bg-emerald-500/10 border-emerald-500 ring-1 ring-emerald-500/40'
-                    : splitObj
-                    ? 'bg-slate-800/60 border-slate-700 hover:border-slate-500 cursor-pointer'
-                    : 'bg-slate-900/50 border-slate-800/60 opacity-60 cursor-default'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1 w-full">
-                  <span className="text-[11px] font-semibold text-slate-400">{item.dayLabel}</span>
-                  {isToday && (
-                    <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950">
-                      Hoje
-                    </span>
+        {/* Personal Virtual */}
+        {coachInsights.length > 0 && (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
+              <h2 className="text-base sm:text-lg font-semibold text-white">Personal Virtual</h2>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {coachInsights.map((insight, idx) => (
+                <div
+                  key={idx}
+                  className={`rounded-xl p-3.5 border text-xs sm:text-sm ${
+                    insight.type === 'success'
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : insight.type === 'warning'
+                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                      : 'bg-sky-500/10 border-sky-500/30 text-sky-300'
+                  }`}
+                >
+                  <div className="font-bold">{insight.title}</div>
+                  <p className="opacity-90 mt-1 text-xs">{insight.message}</p>
+                  {insight.type === 'warning' && (
+                    <div className="mt-2.5 pt-2.5 border-t border-amber-500/20 flex flex-col gap-2">
+                      {insight.dropReason && (
+                        <div className="text-[11px] bg-amber-500/15 rounded-lg p-2 border border-amber-500/25">
+                          <span className="font-bold text-amber-200">Motivo registrado: {insight.dropReason.tag}</span>
+                          {insight.dropReason.note && <p className="mt-0.5 opacity-90">{insight.dropReason.note}</p>}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDropReasonModal(insight);
+                          setDropReasonTag(insight.dropReason?.tag || 'Sono ruim');
+                          setDropReasonNote(insight.dropReason?.note || '');
+                        }}
+                        className="self-start text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/30 transition"
+                      >
+                        {insight.dropReason ? 'Editar motivo' : 'Registrar motivo'}
+                      </button>
+                    </div>
                   )}
                 </div>
-                <div className="mt-2">
-                  <div className={`text-xs sm:text-sm font-bold ${splitObj ? 'text-white' : 'text-slate-500'}`}>
-                    {splitObj ? splitObj.shortName : 'Descanso'}
-                  </div>
-                  {splitObj && (
-                    <div className="text-[10px] text-slate-400 mt-0.5">{splitObj.exercises.length} ex.</div>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Gráfico de Evolução */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 mb-4">
-          <div className="flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-sky-400 shrink-0" />
-            <h2 className="text-base sm:text-lg font-semibold text-white">Evolução de Carga (1RM Est.)</h2>
-          </div>
-          <select
-            value={selectedProgressExercise}
-            onChange={(e) => setSelectedProgressExercise(e.target.value)}
-            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
-          >
-            {allExerciseNames.map((name) => (
-              <option key={name} value={name}>{name}</option>
-            ))}
-          </select>
-        </div>
-
-        {exerciseChartData.length === 0 ? (
-          <div className="h-48 flex flex-col items-center justify-center text-center border border-dashed border-slate-800 rounded-xl p-4">
-            <TrendingUp className="w-8 h-8 text-slate-700 mb-2" />
-            <p className="text-xs sm:text-sm text-slate-400">
-              Conclua séries de <span className="text-slate-200 font-medium">{selectedProgressExercise}</span> para visualizar seu gráfico de evolução.
-            </p>
-          </div>
-        ) : (
-          <div className="h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={exerciseChartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="date" stroke="#64748b" fontSize={12} />
-                <YAxis stroke="#64748b" fontSize={12} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }}
-                />
-                <Line type="monotone" dataKey="e1rm" name="1RM Est. (kg)" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4, fill: '#10b981' }} />
-              </LineChart>
-            </ResponsiveContainer>
+              ))}
+            </div>
           </div>
         )}
-      </div>
-    </div>
-  );
 
-  // ==========================================
-  // RENDER: DIVISÕES
-  // ==========================================
-  const renderSplits = () => (
-    <div className="space-y-5 pb-24 md:pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">
-            Divisões de Treino
-          </h1>
-          <p className="text-slate-400 text-xs sm:text-sm mt-1">
-            Toque em uma divisão para expandir séries, intervalos e vídeos
-          </p>
+        {/* Agenda Semanal */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-3.5">
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
+              <h2 className="text-base sm:text-lg font-semibold text-white">Agenda Semanal</h2>
+            </div>
+            <span className="text-[11px] text-slate-400">Toque p/ iniciar</span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3">
+            {WEEKLY_SCHEDULE.map((item) => {
+              const isToday = item.dayIndex === todayDayIndex;
+              const splitObj = item.splitId ? splits.find((s) => s.id === item.splitId) : null;
+              const isDoneThisWeek = item.splitId && completedSplitIdsThisWeek.has(item.splitId);
+              return (
+                <button
+                  key={item.dayLabel}
+                  onClick={() => splitObj && requestStartWorkout(splitObj)}
+                  disabled={!splitObj}
+                  className={`text-left p-3 rounded-xl border transition flex flex-col justify-between min-h-[78px] sm:min-h-[92px] ${
+                    isDoneThisWeek
+                      ? 'bg-emerald-500/15 border-emerald-500/60'
+                      : isToday
+                      ? 'bg-emerald-500/10 border-emerald-500 ring-1 ring-emerald-500/40'
+                      : splitObj
+                      ? 'bg-slate-800/60 border-slate-700 hover:border-slate-500 cursor-pointer'
+                      : 'bg-slate-900/50 border-slate-800/60 opacity-60 cursor-default'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 w-full">
+                    <span className="text-[11px] font-semibold text-slate-400">{item.dayLabel}</span>
+                    {isDoneThisWeek ? (
+                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950">
+                        Feito
+                      </span>
+                    ) : isToday ? (
+                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-500 text-slate-950">
+                        Hoje
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="mt-2">
+                    <div className={`text-xs sm:text-sm font-bold ${splitObj ? 'text-white' : 'text-slate-500'}`}>
+                      {splitObj ? splitObj.shortName : 'Descanso'}
+                    </div>
+                    {splitObj && <div className="text-[10px] text-slate-400 mt-0.5">{splitObj.exercises.length} ex.</div>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Gráfico de Evolução de Carga */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 mb-4">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-sky-400 shrink-0" />
+              <h2 className="text-base sm:text-lg font-semibold text-white">Evolução de Carga (1RM Est.)</h2>
+            </div>
+            <select
+              value={selectedProgressExercise}
+              onChange={(e) => setSelectedProgressExercise(e.target.value)}
+              className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
+            >
+              {allExerciseNames.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+          </div>
+
+          {exerciseChartData.length === 0 ? (
+            <div className="h-48 flex flex-col items-center justify-center text-center border border-dashed border-slate-800 rounded-xl p-4">
+              <TrendingUp className="w-8 h-8 text-slate-700 mb-2" />
+              <p className="text-xs sm:text-sm text-slate-400">
+                Conclua séries de <span className="text-slate-200 font-medium">{selectedProgressExercise}</span> para visualizar seu gráfico.
+              </p>
+            </div>
+          ) : (
+            <div className="h-60 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={exerciseChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis dataKey="date" stroke="#64748b" fontSize={12} />
+                  <YAxis
+                    stroke="#64748b"
+                    fontSize={12}
+                    domain={[
+                      (dataMin) => Math.max(0, Math.floor(dataMin - 2)),
+                      (dataMax) => Math.ceil(dataMax + 2)
+                    ]}
+                  />
+                  <Tooltip
+                    formatter={(value) => [`${value} kg`, '']}
+                    contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }}
+                  />
+                  <Line type="monotone" dataKey="e1rm" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4, fill: '#10b981' }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Calendário Mensal de Treinos */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
+              <h2 className="text-base sm:text-lg font-semibold text-white capitalize">{monthLabel}</h2>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCalendarMonth(new Date(year, month - 1, 1))}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarMonth(new Date(year, month + 1, 1))}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5 text-center text-[10px] font-semibold text-slate-500 mb-2">
+            {['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((d, i) => <div key={i}>{d}</div>)}
+          </div>
+          <div className="grid grid-cols-7 gap-1.5">
+            {calendarCells.map((day, idx) => {
+              if (!day) return <div key={`empty-${idx}`} />;
+              const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+              const trained = workoutDateSet.has(dateKey);
+              const isTodayCell = dateKey === todayStr;
+              return (
+                <div
+                  key={dateKey}
+                  className={`h-9 rounded-xl flex items-center justify-center text-xs font-semibold border ${
+                    trained
+                      ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                      : isTodayCell
+                      ? 'bg-slate-800 border-sky-500 text-sky-300'
+                      : 'bg-slate-950/50 border-slate-800/80 text-slate-400'
+                  }`}
+                >
+                  {day}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
-
-      <div className="grid grid-cols-1 gap-4">
-        {splits.map((split) => {
-          const isExpanded = !!expandedSplits[split.id];
-          return (
-            <div key={split.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-              <div
-                onClick={() => toggleSplitExpand(split.id)}
-                className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 bg-slate-900/90 hover:bg-slate-800/60 transition cursor-pointer select-none ${isExpanded ? 'border-b border-slate-800' : ''}`}
-              >
-                <div className="flex items-start justify-between gap-3 flex-1">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                        {split.dayLabel}
-                      </span>
-                      <h2 className="text-lg sm:text-xl font-bold text-white">{split.name}</h2>
-                    </div>
-                    <p className="text-xs text-slate-400 mt-1">
-                      {split.description} • <span className="text-slate-300 font-medium">{split.exercises.length} exercícios</span>
-                    </p>
-                  </div>
-                  <div className="p-1.5 rounded-lg bg-slate-800/80 text-slate-400 shrink-0 mt-0.5">
-                    <ChevronRight className={`w-5 h-5 transition-transform duration-200 ${isExpanded ? 'rotate-90 text-emerald-400' : ''}`} />
-                  </div>
-                </div>
-                <div
-                  className="flex items-center gap-2 w-full sm:w-auto"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    onClick={() => setShowAddExModal(split.id)}
-                    className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 transition"
-                  >
-                    <Plus className="w-4 h-4 shrink-0" />
-                    <span>Exercício</span>
-                  </button>
-                  <button
-                    onClick={() => startWorkout(split)}
-                    className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition shadow-lg shadow-emerald-500/20"
-                  >
-                    <Play className="w-4 h-4 fill-current shrink-0" />
-                    <span>Iniciar</span>
-                  </button>
-                </div>
-              </div>
-
-              {isExpanded && (
-                <div className="divide-y divide-slate-800/70">
-                  {split.exercises.map((ex, idx) => (
-                    <div key={ex.id} className="p-3.5 sm:p-5 hover:bg-slate-800/30 transition">
-                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 sm:gap-3">
-                        <div className="space-y-2 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="w-6 h-6 rounded-lg bg-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center shrink-0">
-                              {idx + 1}
-                            </span>
-                            <h3 className="text-sm sm:text-base font-semibold text-white">{ex.name}</h3>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5 pl-8">
-                            {(ex.prescription || []).map((p, pIdx) => (
-                              <span
-                                key={pIdx}
-                                className={`text-[10px] sm:text-xs font-medium px-2 py-0.5 rounded-md border ${getSetBadgeStyle(p.type)}`}
-                              >
-                                {p.label}: {p.count}×{p.reps} ({p.rest})
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => {
-                            setVideoModal(ex);
-                            setCustomVideoInput(ex.videoUrl || '');
-                          }}
-                          className="ml-8 sm:ml-0 self-start flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition shrink-0"
-                        >
-                          <Video className="w-3.5 h-3.5 text-red-400" />
-                          <span>Vídeo</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+    );
+  };
 
   // ==========================================
-  // RENDER: TREINO ATIVO
+  // RENDER: TREINO (UNIFICADO COM DIVISÕES)
   // ==========================================
-  const renderActiveWorkout = () => {
+  const renderWorkout = () => {
     if (!activeWorkout) {
       return (
         <div className="space-y-5 pb-24 md:pb-8">
           <div>
-            <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Treino Ativo</h1>
-            <p className="text-slate-400 text-xs sm:text-sm mt-1">Escolha uma divisão para iniciar sua sessão</p>
+            <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Treino & Divisões</h1>
+            <p className="text-slate-400 text-xs sm:text-sm mt-1">
+              Toque em uma divisão para expandir séries, intervalos e vídeos ou clique em Iniciar
+            </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {splits.map((sp) => (
-              <button
-                key={sp.id}
-                onClick={() => startWorkout(sp)}
-                className="text-left bg-slate-900 border border-slate-800 hover:border-emerald-500/50 rounded-2xl p-4 transition"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                    {sp.dayLabel}
-                  </span>
-                  <Play className="w-4 h-4 text-emerald-400" />
+          <div className="grid grid-cols-1 gap-4">
+            {splits.map((split) => {
+              const isExpanded = !!expandedSplits[split.id];
+              return (
+                <div key={split.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+                  <div
+                    onClick={() => toggleSplitExpand(split.id)}
+                    className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 bg-slate-900/90 hover:bg-slate-800/60 transition cursor-pointer select-none ${isExpanded ? 'border-b border-slate-800' : ''}`}
+                  >
+                    <div className="flex items-start justify-between gap-3 flex-1">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                            {split.dayLabel}
+                          </span>
+                          <h2 className="text-lg sm:text-xl font-bold text-white">{split.name}</h2>
+                        </div>
+                        <p className="text-xs text-slate-400 mt-1">
+                          {split.description} • <span className="text-slate-300 font-medium">{split.exercises.length} exercícios</span>
+                        </p>
+                      </div>
+                      <div className="p-1.5 rounded-lg bg-slate-800/80 text-slate-400 shrink-0 mt-0.5">
+                        <ChevronRight className={`w-5 h-5 transition-transform duration-200 ${isExpanded ? 'rotate-90 text-emerald-400' : ''}`} />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 w-full sm:w-auto" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={() => setShowAddExModal(split.id)}
+                        className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 transition"
+                      >
+                        <Plus className="w-4 h-4 shrink-0" />
+                        <span>Exercício</span>
+                      </button>
+                      <button
+                        onClick={() => requestStartWorkout(split)}
+                        className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition shadow-lg shadow-emerald-500/20"
+                      >
+                        <Play className="w-4 h-4 fill-current shrink-0" />
+                        <span>Iniciar</span>
+                      </button>
+                    </div>
+                  </div>
+                  {isExpanded && (
+                    <div className="divide-y divide-slate-800/70">
+                      {split.exercises.map((ex, idx) => (
+                        <div key={ex.id} className="p-3.5 sm:p-5 hover:bg-slate-800/30 transition">
+                          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 sm:gap-3">
+                            <div className="space-y-2 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="w-6 h-6 rounded-lg bg-slate-800 text-slate-400 text-xs font-bold flex items-center justify-center shrink-0">
+                                  {idx + 1}
+                                </span>
+                                <h3 className="text-sm sm:text-base font-semibold text-white">{ex.name}</h3>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5 pl-8">
+                                {(ex.prescription || []).map((p, pIdx) => (
+                                  <span
+                                    key={pIdx}
+                                    className={`text-[10px] sm:text-xs font-medium px-2 py-0.5 rounded-md border ${getSetBadgeStyle(p.type)}`}
+                                  >
+                                    {p.label}: {p.count}×{p.reps} ({p.rest})
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => {
+                                setVideoModal(ex);
+                                setCustomVideoInput(ex.videoUrl || '');
+                              }}
+                              className="ml-8 sm:ml-0 self-start flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition shrink-0"
+                            >
+                              <Video className="w-3.5 h-3.5 text-red-400" />
+                              <span>Vídeo</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <div className="text-base font-bold text-white">{sp.name}</div>
-                <div className="text-xs text-slate-400 mt-1">{sp.exercises.length} exercícios</div>
-              </button>
-            ))}
+              );
+            })}
           </div>
         </div>
       );
@@ -1853,7 +2129,6 @@ export default function App() {
 
     return (
       <div className="space-y-4 pb-28 md:pb-10">
-        {/* Cabeçalho do Treino */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -1867,16 +2142,23 @@ export default function App() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={finishWorkout}
+              onClick={() => setConfirmExitModal(true)}
+              className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-red-500/15 text-slate-300 hover:text-red-300 border border-slate-700 hover:border-red-500/30 text-sm font-medium transition"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sair</span>
+            </button>
+            <button
+              type="button"
+              onClick={requestFinishWorkout}
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
             >
               <Save className="w-4 h-4" />
-              <span>Finalizar e Salvar</span>
+              <span>Finalizar</span>
             </button>
           </div>
         </div>
 
-        {/* Alerta de Inatividade (> 10 min) */}
         {inactiveMinutes >= 10 && (
           <div className="bg-amber-500/15 border border-amber-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-amber-300 text-xs sm:text-sm">
@@ -1893,7 +2175,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Cronômetro de Descanso */}
         {isTimerRunning && restSeconds > 0 && (
           <div className="sticky top-2 z-20 bg-slate-900/95 backdrop-blur-md border border-emerald-500/40 rounded-2xl p-3 flex items-center justify-between shadow-xl">
             <div className="flex items-center gap-2.5">
@@ -1913,10 +2194,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setIsTimerRunning(false);
-                  setRestSeconds(0);
-                }}
+                onClick={() => { setIsTimerRunning(false); setRestSeconds(0); }}
                 className="px-2.5 py-1.5 rounded-lg bg-red-500/15 text-red-300 text-xs font-semibold border border-red-500/30"
               >
                 Pular
@@ -1925,7 +2203,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Lista de Exercícios */}
         <div className="space-y-4">
           {activeWorkout.exercises.map((ex, exIdx) => (
             <div key={ex.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
@@ -1933,10 +2210,7 @@ export default function App() {
                 <h3 className="font-bold text-white text-sm sm:text-base">{ex.name}</h3>
                 <button
                   type="button"
-                  onClick={() => {
-                    setVideoModal(ex);
-                    setCustomVideoInput(ex.videoUrl || '');
-                  }}
+                  onClick={() => { setVideoModal(ex); setCustomVideoInput(ex.videoUrl || ''); }}
                   className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition shrink-0"
                 >
                   <Video className="w-3.5 h-3.5 text-red-400" />
@@ -1948,9 +2222,7 @@ export default function App() {
                   <div
                     key={s.id}
                     className={`grid grid-cols-12 items-center gap-2 p-2 rounded-xl border transition ${
-                      s.completed
-                        ? 'bg-emerald-500/10 border-emerald-500/30'
-                        : 'bg-slate-950/60 border-slate-800'
+                      s.completed ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-slate-950/60 border-slate-800'
                     }`}
                   >
                     <div className="col-span-4 sm:col-span-3 flex flex-col">
@@ -1983,9 +2255,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => toggleSetComplete(exIdx, sIdx)}
-                        className={`p-1.5 rounded-lg transition ${
-                          s.completed ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
-                        }`}
+                        className={`p-1.5 rounded-lg transition ${s.completed ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'}`}
                       >
                         {s.completed ? <CheckCircle2 className="w-6 h-6" /> : <Circle className="w-6 h-6" />}
                       </button>
@@ -2009,20 +2279,217 @@ export default function App() {
   };
 
   // ==========================================
-  // RENDER: CORPO & SAÚDE
+  // RENDER: CARDIO
   // ==========================================
-  const renderBody = () => (
+  const renderCardio = () => (
     <div className="space-y-5 pb-24 md:pb-8">
       <div>
-        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">
-          Corpo & Saúde
-        </h1>
+        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Cardio</h1>
         <p className="text-slate-400 text-xs sm:text-sm mt-1">
-          Acompanhe peso, massa muscular esquelética e percentual de gordura
+          Acompanhe tempo, distância e calorias (estimativa automática por MET se deixar kcal vazio)
         </p>
       </div>
 
-      {/* Cards Atuais */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 mb-1">Minutos (7d)</div>
+          <div className="text-2xl font-bold text-white">{cardioStats.minutes7d} <span className="text-xs font-normal text-slate-400">min</span></div>
+        </div>
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 mb-1">Sessões (7d)</div>
+          <div className="text-2xl font-bold text-white">{cardioStats.sessions7d}</div>
+        </div>
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 mb-1">Distância Total</div>
+          <div className="text-2xl font-bold text-white">{cardioStats.totalDistance} <span className="text-xs font-normal text-slate-400">km</span></div>
+        </div>
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 mb-1">Calorias Total</div>
+          <div className="text-2xl font-bold text-white">{cardioStats.totalCalories} <span className="text-xs font-normal text-slate-400">kcal</span></div>
+        </div>
+      </div>
+
+      <form onSubmit={handleAddCardio} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+        <h2 className="text-base font-bold text-white">Novo Cardio</h2>
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <div>
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">Data</label>
+            <input
+              type="date"
+              value={cardioDate}
+              onChange={(e) => setCardioDate(e.target.value)}
+              className="w-full h-10 bg-slate-950 border border-slate-700 rounded-xl px-3 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">Atividade</label>
+            <select
+              value={cardioType}
+              onChange={(e) => setCardioType(e.target.value)}
+              className="w-full h-10 bg-slate-950 border border-slate-700 rounded-xl px-3 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+            >
+              {Object.keys(CARDIO_METS).map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">Tempo (min)</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              placeholder="Ex.: 30"
+              value={cardioDuration}
+              onChange={(e) => setCardioDuration(e.target.value)}
+              className="w-full h-10 bg-slate-950 border border-slate-700 rounded-xl px-3 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">Distância (km)</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              placeholder="Ex.: 4.5"
+              value={cardioDistance}
+              onChange={(e) => setCardioDistance(e.target.value)}
+              className="w-full h-10 bg-slate-950 border border-slate-700 rounded-xl px-3 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-medium text-slate-400 block mb-1">Calorias (auto)</label>
+            <input
+              type="text"
+              inputMode="numeric"
+              placeholder="Opcional"
+              value={cardioCalories}
+              onChange={(e) => setCardioCalories(e.target.value)}
+              className="w-full h-10 bg-slate-950 border border-slate-700 rounded-xl px-3 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+        </div>
+        <button
+          type="submit"
+          className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
+        >
+          <Save className="w-4 h-4" />
+          <span>Salvar</span>
+        </button>
+      </form>
+
+      {/* Gráfico Diário */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
+          <h2 className="text-base font-bold text-white">Gráfico de Cardio (Diário)</h2>
+          <select
+            value={selectedCardioChart}
+            onChange={(e) => setSelectedCardioChart(e.target.value)}
+            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
+          >
+            <option value="duration">Tempo (min)</option>
+            <option value="distance">Distância (km)</option>
+            <option value="calories">Calorias (kcal)</option>
+          </select>
+        </div>
+
+        {cardioChartData.length === 0 ? (
+          <div className="h-44 flex flex-col items-center justify-center text-center border border-dashed border-slate-800 rounded-xl p-4">
+            <Zap className="w-8 h-8 text-slate-700 mb-2" />
+            <p className="text-xs sm:text-sm text-slate-400">Registre sessões de cardio para visualizar seu gráfico.</p>
+          </div>
+        ) : (
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={cardioChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="date" stroke="#64748b" fontSize={12} />
+                <YAxis
+                  stroke="#64748b"
+                  fontSize={12}
+                  domain={[
+                    (dataMin) => Math.max(0, Math.floor(dataMin - 2)),
+                    (dataMax) => Math.ceil(dataMax + 2)
+                  ]}
+                />
+                <Tooltip
+                  formatter={(value) => [`${value}`, '']}
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }}
+                />
+                <Line type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4, fill: '#10b981' }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      {/* Gráfico Semanal (Barras) */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
+        <h2 className="text-base font-bold text-white mb-4">Cardio Semanal (min / semana)</h2>
+        {weeklyCardioChartData.length === 0 ? (
+          <div className="h-44 flex flex-col items-center justify-center text-center border border-dashed border-slate-800 rounded-xl p-4">
+            <Zap className="w-8 h-8 text-slate-700 mb-2" />
+            <p className="text-xs sm:text-sm text-slate-400">Registre sessões de cardio para acompanhar o total semanal.</p>
+          </div>
+        ) : (
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={weeklyCardioChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="week" stroke="#64748b" fontSize={12} />
+                <YAxis stroke="#64748b" fontSize={12} />
+                <Tooltip
+                  formatter={(value) => [`${value} min`, '']}
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }}
+                />
+                <Bar dataKey="minutes" fill="#f59e0b" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      {/* Histórico de Cardio */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        <div className="p-4 border-b border-slate-800">
+          <h2 className="text-base font-bold text-white">Histórico de Cardio</h2>
+        </div>
+        {cardioLogs.length === 0 ? (
+          <div className="p-6 text-center text-xs sm:text-sm text-slate-400">Nenhum cardio registrado ainda.</div>
+        ) : (
+          <div className="divide-y divide-slate-800/70">
+            {[...cardioLogs].reverse().map((item) => (
+              <div key={item.id} className="p-3.5 sm:p-4 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-white">{item.type}</div>
+                  <div className="text-[11px] text-slate-400">
+                    {new Date(item.date).toLocaleDateString('pt-BR')}
+                    {item.duration ? ` • ${item.duration} min` : ''}
+                    {item.distance ? ` • ${item.distance} km` : ''}
+                    {item.calories ? ` • ${item.calories} kcal${item.caloriesEstimated ? ' (est.)' : ''}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteCardio(item.id)}
+                  className="p-2 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // ==========================================
+  // RENDER: CORPO & SAÚDE
+  // ==========================================
+  const renderBody = () => (
+    <div translate="no" className="notranslate space-y-5 pb-24 md:pb-8">
+      <div>
+        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Corpo & Saúde</h1>
+        <p className="text-slate-400 text-xs sm:text-sm mt-1">Acompanhe peso, massa muscular esquelética e % de gordura</p>
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
           <div className="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
@@ -2071,7 +2538,6 @@ export default function App() {
         </div>
       </div>
 
-      {/* Alertas & Parabéns Automáticos */}
       {bodyInsights.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {bodyInsights.map((insight, idx) => (
@@ -2090,12 +2556,11 @@ export default function App() {
         </div>
       )}
 
-      {/* Formulário Manual */}
-      <form onSubmit={handleAddBodyMetric} translate="no" className="notranslate bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
-        <h2 className="text-base font-bold text-white">Nova Medição Corporal</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-2xl">
+      <form onSubmit={handleAddBodyMetric} className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 space-y-3 max-w-2xl">
+        <h2 className="text-sm font-bold text-white">Nova Medição Corporal</h2>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <div className="min-w-0">
-            <label className="text-[11px] font-medium text-slate-400 block mb-1 truncate">Data</label>
+            <label className="text-[10px] font-medium text-slate-400 block mb-1 truncate">Data</label>
             <input
               type="date"
               value={metricDate}
@@ -2104,49 +2569,48 @@ export default function App() {
             />
           </div>
           <div className="min-w-0">
-            <label className="text-[11px] font-medium text-slate-400 block mb-1 truncate">Peso (kg)</label>
+            <label className="text-[10px] font-medium text-slate-400 block mb-1 truncate">Peso (kg)</label>
             <input
               type="text"
               inputMode="decimal"
               placeholder="80.5"
               value={metricWeight}
               onChange={(e) => setMetricWeight(e.target.value)}
-              className="w-full h-9 min-w-0 bg-slate-950 border border-slate-700 rounded-lg px-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+              className="w-full h-9 min-w-0 appearance-none bg-slate-950 border border-slate-700 rounded-lg px-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
           <div className="min-w-0">
-            <label className="text-[11px] font-medium text-slate-400 block mb-1 truncate">Músculo (kg)</label>
+            <label className="text-[10px] font-medium text-slate-400 block mb-1 truncate">Músculo (kg)</label>
             <input
               type="text"
               inputMode="decimal"
               placeholder="36.2"
               value={metricMuscle}
               onChange={(e) => setMetricMuscle(e.target.value)}
-              className="w-full h-9 min-w-0 bg-slate-950 border border-slate-700 rounded-lg px-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+              className="w-full h-9 min-w-0 appearance-none bg-slate-950 border border-slate-700 rounded-lg px-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
           <div className="min-w-0">
-            <label className="text-[11px] font-medium text-slate-400 block mb-1 truncate">% Gordura</label>
+            <label className="text-[10px] font-medium text-slate-400 block mb-1 truncate">% Gordura</label>
             <input
               type="text"
               inputMode="decimal"
               placeholder="14.8"
               value={metricFat}
               onChange={(e) => setMetricFat(e.target.value)}
-              className="w-full h-9 min-w-0 bg-slate-950 border border-slate-700 rounded-lg px-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+              className="w-full h-9 min-w-0 appearance-none bg-slate-950 border border-slate-700 rounded-lg px-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
         </div>
         <button
           type="submit"
-          className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition shadow-lg shadow-emerald-500/20"
+          className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition shadow-lg shadow-emerald-500/20"
         >
           <Save className="w-3.5 h-3.5" />
           <span>Salvar</span>
         </button>
       </form>
 
-      {/* Gráfico de Evolução Corporal */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
           <h2 className="text-base font-bold text-white">Gráfico de Evolução</h2>
@@ -2155,67 +2619,133 @@ export default function App() {
             onChange={(e) => setSelectedBodyChart(e.target.value)}
             className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
           >
+            <option value="all">Todos (3 linhas)</option>
             <option value="weight">Peso (kg)</option>
             <option value="muscleMass">Massa Muscular (kg)</option>
-            <option value="bodyFat">% de Gordura</option>
+            <option value="bodyFat">% Gordura</option>
           </select>
         </div>
 
         {bodyChartData.length === 0 ? (
           <div className="h-44 flex flex-col items-center justify-center text-center border border-dashed border-slate-800 rounded-xl p-4">
             <Scale className="w-8 h-8 text-slate-700 mb-2" />
-            <p className="text-xs sm:text-sm text-slate-400">
-              Salve medições para acompanhar a evolução ao longo do tempo.
-            </p>
+            <p className="text-xs sm:text-sm text-slate-400">Adicione medições para acompanhar sua evolução.</p>
           </div>
         ) : (
-          <div className="h-56 w-full">
+          <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={bodyChartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis dataKey="date" stroke="#64748b" fontSize={12} />
-                <YAxis stroke="#64748b" fontSize={12} domain={['auto', 'auto']} />
+                {selectedBodyChart === 'all' ? (
+                  <>
+                    <YAxis
+                      yAxisId="weight"
+                      hide
+                      domain={[
+                        (dataMin) => Math.floor((dataMin - 0.5) * 10) / 10,
+                        (dataMax) => Math.ceil((dataMax + 0.5) * 10) / 10
+                      ]}
+                    />
+                    <YAxis
+                      yAxisId="muscleMass"
+                      hide
+                      domain={[
+                        (dataMin) => Math.floor((dataMin - 0.3) * 10) / 10,
+                        (dataMax) => Math.ceil((dataMax + 0.3) * 10) / 10
+                      ]}
+                    />
+                    <YAxis
+                      yAxisId="bodyFat"
+                      hide
+                      domain={[
+                        (dataMin) => Math.floor((dataMin - 0.3) * 10) / 10,
+                        (dataMax) => Math.ceil((dataMax + 0.3) * 10) / 10
+                      ]}
+                    />
+                  </>
+                ) : (
+                  <YAxis
+                    stroke="#64748b"
+                    fontSize={12}
+                    domain={[
+                      (dataMin) => Math.floor((dataMin - 0.5) * 10) / 10,
+                      (dataMax) => Math.ceil((dataMax + 0.5) * 10) / 10
+                    ]}
+                  />
+                )}
                 <Tooltip
+                  formatter={(value) => [`${value}`, '']}
                   contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }}
                 />
-                <Line type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4, fill: '#10b981' }} />
+                {(selectedBodyChart === 'all' || selectedBodyChart === 'weight') && (
+                  <Line
+                    yAxisId={selectedBodyChart === 'all' ? 'weight' : undefined}
+                    type="monotone"
+                    dataKey="weight"
+                    stroke="#38bdf8"
+                    strokeWidth={2.5}
+                    dot={{ r: 3.5, fill: '#38bdf8' }}
+                    connectNulls
+                  />
+                )}
+                {(selectedBodyChart === 'all' || selectedBodyChart === 'muscleMass') && (
+                  <Line
+                    yAxisId={selectedBodyChart === 'all' ? 'muscleMass' : undefined}
+                    type="monotone"
+                    dataKey="muscleMass"
+                    stroke="#10b981"
+                    strokeWidth={2.5}
+                    dot={{ r: 3.5, fill: '#10b981' }}
+                    connectNulls
+                  />
+                )}
+                {(selectedBodyChart === 'all' || selectedBodyChart === 'bodyFat') && (
+                  <Line
+                    yAxisId={selectedBodyChart === 'all' ? 'bodyFat' : undefined}
+                    type="monotone"
+                    dataKey="bodyFat"
+                    stroke="#f59e0b"
+                    strokeWidth={2.5}
+                    dot={{ r: 3.5, fill: '#f59e0b' }}
+                    connectNulls
+                  />
+                )}
               </LineChart>
             </ResponsiveContainer>
           </div>
         )}
+        {selectedBodyChart === 'all' && bodyChartData.length > 0 && (
+          <div className="flex flex-wrap gap-3 mt-3 text-[11px] text-slate-400">
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> Peso (kg)</span>
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-400" /> Massa Muscular (kg)</span>
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-amber-400" /> % Gordura</span>
+          </div>
+        )}
       </div>
 
-      {/* Histórico de Medições */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
-        <h2 className="text-base font-bold text-white">Histórico de Medições</h2>
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        <div className="p-4 border-b border-slate-800">
+          <h2 className="text-base font-bold text-white">Histórico de Medições</h2>
+        </div>
         {bodyMetrics.length === 0 ? (
-          <p className="text-xs text-slate-400">Nenhuma medição registrada ainda.</p>
+          <div className="p-6 text-center text-xs sm:text-sm text-slate-400">Nenhuma medição registrada ainda.</div>
         ) : (
-          <div className="space-y-2">
+          <div className="divide-y divide-slate-800/70">
             {[...bodyMetrics].reverse().map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-xl p-3"
-              >
-                <div className="text-xs sm:text-sm text-slate-200 flex flex-wrap items-center gap-3">
-                  <span className="font-semibold text-white">
-                    {new Date(item.date).toLocaleDateString('pt-BR')}
-                  </span>
-                  {item.weight !== null && item.weight !== undefined && (
-                    <span className="text-sky-400">{item.weight} kg</span>
-                  )}
-                  {item.muscleMass !== null && item.muscleMass !== undefined && (
-                    <span className="text-emerald-400">Músculo: {item.muscleMass} kg</span>
-                  )}
-                  {item.bodyFat !== null && item.bodyFat !== undefined && (
-                    <span className="text-amber-400">Gordura: {item.bodyFat}%</span>
-                  )}
+              <div key={item.id} className="p-3.5 sm:p-4 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-white">{new Date(item.date).toLocaleDateString('pt-BR')}</div>
+                  <div className="text-[11px] text-slate-400">
+                    {item.weight !== null ? `${item.weight} kg` : '--'}
+                    {item.muscleMass !== null ? ` • Músculo: ${item.muscleMass} kg` : ''}
+                    {item.bodyFat !== null ? ` • Gordura: ${item.bodyFat}%` : ''}
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleDeleteBodyMetric(item.id)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
-                  title="Excluir medição"
+                  className="p-2 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -2228,401 +2758,143 @@ export default function App() {
   );
 
   // ==========================================
-  // RENDER: CARDIO
-  // ==========================================
-  const renderCardio = () => (
-    <div className="space-y-5 pb-24 md:pb-8">
-      <div>
-        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Cardio</h1>
-        <p className="text-slate-400 text-xs sm:text-sm mt-1">
-          Registre suas sessões aeróbicas com cálculo automático de kcal via MET usando seu peso atual
-        </p>
-      </div>
-
-      {/* KPIs Cardio */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="text-slate-400 text-xs font-medium mb-1">Últimos 7 dias</div>
-          <div className="text-2xl font-bold text-white">
-            {cardioStats.minutes7d} <span className="text-xs font-normal text-slate-400">min</span>
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1">{cardioStats.sessions7d} sessões</div>
-        </div>
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="text-slate-400 text-xs font-medium mb-1">Tempo Total</div>
-          <div className="text-2xl font-bold text-white">
-            {cardioStats.totalMinutes} <span className="text-xs font-normal text-slate-400">min</span>
-          </div>
-        </div>
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="text-slate-400 text-xs font-medium mb-1">Distância Total</div>
-          <div className="text-2xl font-bold text-white">
-            {cardioStats.totalDistance} <span className="text-xs font-normal text-slate-400">km</span>
-          </div>
-        </div>
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="text-slate-400 text-xs font-medium mb-1">Calorias Totais</div>
-          <div className="text-2xl font-bold text-white">
-            {cardioStats.totalCalories.toLocaleString('pt-BR')} <span className="text-xs font-normal text-slate-400">kcal</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Formulário Cardio */}
-      <form onSubmit={handleAddCardio} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-          <h2 className="text-base font-bold text-white">Nova Sessão de Cardio</h2>
-          <span className="text-[11px] text-slate-400">
-            Se deixar <strong className="text-slate-200">kcal</strong> em branco, estimamos via MET ({latestBodyMetrics.weight.current || 75} kg)
-          </span>
-        </div>
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Atividade</label>
-            <select
-              value={cardioType}
-              onChange={(e) => setCardioType(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-            >
-              {Object.keys(CARDIO_METS).map((t) => (
-                <option key={t} value={t}>{t} (MET {CARDIO_METS[t]})</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Data</label>
-            <input
-              type="date"
-              value={cardioDate}
-              onChange={(e) => setCardioDate(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Tempo (min)</label>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="Ex.: 30"
-              value={cardioDuration}
-              onChange={(e) => setCardioDuration(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Distância (km)</label>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="Opcional"
-              value={cardioDistance}
-              onChange={(e) => setCardioDistance(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-          <div className="col-span-2 lg:col-span-1">
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">Calorias (kcal)</label>
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="Auto (MET)"
-              value={cardioCalories}
-              onChange={(e) => setCardioCalories(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-        </div>
-        <button
-          type="submit"
-          className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition shadow-lg shadow-emerald-500/20"
-        >
-          <Save className="w-4 h-4" />
-          <span>Salvar</span>
-        </button>
-      </form>
-
-      {/* Gráfico de Evolução de Cardio */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
-          <h2 className="text-base font-bold text-white">Gráfico de Cardio</h2>
-          <select
-            value={selectedCardioChart}
-            onChange={(e) => setSelectedCardioChart(e.target.value)}
-            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500"
-          >
-            <option value="duration">Tempo (min)</option>
-            <option value="distance">Distância (km)</option>
-            <option value="calories">Calorias (kcal)</option>
-          </select>
-        </div>
-
-        {cardioChartData.length === 0 ? (
-          <div className="h-44 flex flex-col items-center justify-center text-center border border-dashed border-slate-800 rounded-xl p-4">
-            <Zap className="w-8 h-8 text-slate-700 mb-2" />
-            <p className="text-xs sm:text-sm text-slate-400">
-              Registre sessões de cardio para visualizar seu gráfico.
-            </p>
-          </div>
-        ) : (
-          <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={cardioChartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="date" stroke="#64748b" fontSize={12} />
-                <YAxis stroke="#64748b" fontSize={12} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '12px' }}
-                />
-                <Line type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4, fill: '#10b981' }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </div>
-
-      {/* Histórico de Cardio */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
-        <h2 className="text-base font-bold text-white">Histórico de Cardio</h2>
-        {cardioLogs.length === 0 ? (
-          <p className="text-xs text-slate-400">Nenhuma sessão de cardio registrada ainda.</p>
-        ) : (
-          <div className="space-y-2">
-            {[...cardioLogs].reverse().map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-xl p-3"
-              >
-                <div className="text-xs sm:text-sm text-slate-200 flex flex-wrap items-center gap-3">
-                  <span className="font-semibold text-white">{item.type}</span>
-                  <span className="text-slate-400">{new Date(item.date).toLocaleDateString('pt-BR')}</span>
-                  {item.duration !== null && item.duration !== undefined && (
-                    <span className="text-emerald-400">{item.duration} min</span>
-                  )}
-                  {item.distance !== null && item.distance !== undefined && (
-                    <span className="text-sky-400">{item.distance} km</span>
-                  )}
-                  {item.calories !== null && item.calories !== undefined && (
-                    <span className="text-amber-400">
-                      {item.calories} kcal{item.caloriesEstimated ? ' (est.)' : ''}
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteCardio(item.id)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
-                  title="Excluir cardio"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-
-  // ==========================================
-  // RENDER: HISTÓRICO
-  // ==========================================
-  const renderHistory = () => (
-    <div className="space-y-5 pb-24 md:pb-8">
-      <div>
-        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Histórico de Treinos</h1>
-        <p className="text-slate-400 text-xs sm:text-sm mt-1">
-          Veja todos os treinos concluídos e remova registros feitos por engano
-        </p>
-      </div>
-
-      {history.length === 0 ? (
-        <div className="bg-slate-900 border border-dashed border-slate-800 rounded-2xl p-8 text-center">
-          <Calendar className="w-10 h-10 text-slate-700 mx-auto mb-2" />
-          <p className="text-sm text-slate-400">Nenhum treino salvo ainda.</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {[...history].reverse().map((h) => (
-            <div key={h.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-white">{h.splitName}</h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {new Date(h.date).toLocaleDateString('pt-BR')} •{' '}
-                    {new Date(h.date).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="text-right">
-                    <div className="text-sm sm:text-base font-bold text-emerald-400">
-                      {(h.totalVolume || 0).toLocaleString('pt-BR')} kg
-                    </div>
-                    <div className="text-[11px] text-slate-500">{h.completedSets || 0} séries</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteWorkout(h.id)}
-                    className="p-2 rounded-xl text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
-                    title="Excluir treino"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-              {h.dropReason && (
-                <div className="mt-3 text-xs bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-xl p-2.5">
-                  <strong>Motivo da queda: {h.dropReason.tag}</strong>
-                  {h.dropReason.note ? ` — ${h.dropReason.note}` : ''}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-
-  // ==========================================
-  // RENDER: AJUSTES
+  // RENDER: AJUSTES (COM HISTÓRICO E PDF)
   // ==========================================
   const renderSettings = () => (
     <div className="space-y-5 pb-24 md:pb-8">
       <div>
-        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Ferramentas e Backup</h1>
-        <p className="text-slate-400 text-xs sm:text-sm mt-1">
-          Gerencie a sincronização em tempo real, exporte cópia de segurança ou restaure a ficha padrão
-        </p>
+        <h1 className="text-xl md:text-3xl font-bold text-white tracking-tight">Ajustes & Backup</h1>
+        <p className="text-slate-400 text-xs sm:text-sm mt-1">Sincronização na nuvem, backup JSON, relatórios e histórico</p>
       </div>
 
-      {/* Sincronização na Nuvem */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-              <Cloud className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-white">Sincronização em Tempo Real</h2>
-              <p className="text-xs text-slate-400">
-                {isSynced ? 'Conectado à nuvem' : 'Conectando à nuvem...'}
-              </p>
-            </div>
-          </div>
-          <span
-            className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border ${
-              isSynced
-                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
-            }`}
-          >
-            {isSynced ? 'Online' : 'Conectando'}
-          </span>
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <Cloud className="w-5 h-5 text-sky-400" />
+          <h2 className="text-base font-bold text-white">Sincronização entre Aparelhos</h2>
         </div>
-
-        <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-          <div className="text-[11px] text-slate-400 mb-1">ID da conta ativa (copie para vincular outro aparelho):</div>
-          <div className="text-xs font-mono text-emerald-400 break-all">{activeUid || 'Aguardando...'}</div>
-        </div>
-
+        <p className="text-xs text-slate-400">
+          Seu ID atual: <span className="font-mono text-slate-200 break-all">{activeUid || 'Conectando...'}</span>
+        </p>
         <div className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
             placeholder="Cole o ID de outro aparelho para vincular..."
             value={syncIdInput}
             onChange={(e) => setSyncIdInput(e.target.value)}
-            className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+            className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-500"
           />
           <button
             type="button"
             onClick={handleLinkSyncId}
-            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition"
+            className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-sm font-bold transition"
           >
             Vincular ID
           </button>
-          {user?.uid && syncId && syncId !== user.uid && (
-            <button
-              type="button"
-              onClick={handleResetSyncId}
-              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 transition"
-            >
-              Usar meu ID
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Exportar / Importar */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
-          <div>
-            <Download className="w-6 h-6 text-sky-400 mb-2" />
-            <h3 className="text-base font-bold text-white">Exportar Backup (JSON)</h3>
-            <p className="text-xs text-slate-400 mt-1">
-              Baixe um arquivo com todas as suas divisões, vídeos salvos e histórico de treinos.
-            </p>
-          </div>
           <button
             type="button"
-            onClick={exportJSON}
-            className="w-full py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-sm font-semibold transition flex items-center justify-center gap-2"
+            onClick={handleResetSyncId}
+            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 transition"
           >
-            <Download className="w-4 h-4" />
-            <span>Baixar Backup JSON</span>
-          </button>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-4">
-          <div>
-            <Upload className="w-6 h-6 text-emerald-400 mb-2" />
-            <h3 className="text-base font-bold text-white">Importar Backup</h3>
-            <p className="text-xs text-slate-400 mt-1">
-              Restaure suas divisões e histórico a partir de um arquivo .json salvo anteriormente.
-            </p>
-          </div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json"
-            onChange={importJSON}
-            className="hidden"
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="w-full py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 text-sm font-semibold transition flex items-center justify-center gap-2"
-          >
-            <Upload className="w-4 h-4" />
-            <span>Selecionar Arquivo</span>
+            ID Original
           </button>
         </div>
       </div>
 
-      {/* Restaurar Ficha */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-        <RotateCcw className="w-6 h-6 text-amber-400" />
-        <h3 className="text-base font-bold text-white">Restaurar Ficha (PDF)</h3>
-        <p className="text-xs text-slate-400">
-          Volta todas as divisões (Upper, Lower, Pull, Push, Legs) para a configuração original do PDF Além da Genética 2.0.
-        </p>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={exportJSON}
+          className="flex items-center justify-center gap-2 p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 text-white text-sm font-semibold transition"
+        >
+          <Download className="w-4 h-4 text-emerald-400" />
+          <span>Baixar Backup JSON</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="flex items-center justify-center gap-2 p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-sky-500/50 text-white text-sm font-semibold transition"
+        >
+          <Upload className="w-4 h-4 text-sky-400" />
+          <span>Importar Backup JSON</span>
+        </button>
         <button
           type="button"
           onClick={resetToDefaultSplits}
-          className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-semibold transition inline-flex items-center gap-2"
+          className="flex items-center justify-center gap-2 p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-amber-500/50 text-white text-sm font-semibold transition"
         >
-          <RotateCcw className="w-4 h-4" />
-          <span>Restaurar Ficha PDF</span>
+          <RotateCcw className="w-4 h-4 text-amber-400" />
+          <span>Restaurar Ficha</span>
+        </button>
+        <input ref={fileInputRef} type="file" accept=".json" onChange={importJSON} className="hidden" />
+      </div>
+
+      {/* Relatórios Semanais (PDF) */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <FileText className="w-5 h-5 text-sky-400" />
+            <h2 className="text-base font-bold text-white">Relatórios Semanais (PDF)</h2>
+          </div>
+          <p className="text-xs text-slate-400 mt-1">
+            Gera o resumo dos últimos 7 dias com treinos, volume, tempo, cardio, evolução corporal, feedbacks e humor.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleDownloadWeeklyReportPDF}
+          className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-sm font-bold transition shrink-0"
+        >
+          <Download className="w-4 h-4" />
+          <span>Baixar PDF</span>
         </button>
       </div>
 
-      {/* Histórico de Treinos (movido para Ajustes) */}
-      <div className="pt-2 border-t border-slate-800/80">
-        {renderHistory()}
+      {/* Histórico de Treinos dentro de Ajustes */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+        <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+          <h2 className="text-base font-bold text-white">Histórico de Treinos ({history.length})</h2>
+        </div>
+        {history.length === 0 ? (
+          <div className="p-6 text-center text-xs sm:text-sm text-slate-400">Nenhum treino salvo ainda.</div>
+        ) : (
+          <div className="divide-y divide-slate-800/70">
+            {[...history].reverse().map((item) => (
+              <div key={item.id} className="p-3.5 sm:p-4 flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-sm font-bold text-white">{item.splitName}</div>
+                  <div className="text-[11px] text-slate-400">
+                    {new Date(item.date).toLocaleDateString('pt-BR')} • {item.totalVolume || 0} kg • {item.completedSets || 0} séries
+                    {item.durationMinutes ? ` • ${item.durationMinutes} min` : ''}
+                  </div>
+                  {(item.moodBefore || item.moodAfter) && (
+                    <div className="text-[11px] text-sky-400">
+                      Humor: {item.moodBefore ? getMoodLabel(item.moodBefore) : '—'} → {item.moodAfter ? getMoodLabel(item.moodAfter) : '—'}
+                    </div>
+                  )}
+                  {item.notes && <div className="text-[11px] text-slate-300 italic">"{item.notes}"</div>}
+                  {item.dropReason && (
+                    <div className="text-[11px] text-amber-300">
+                      Motivo da queda: {item.dropReason.tag}{item.dropReason.note ? ` — ${item.dropReason.note}` : ''}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteWorkout(item.id)}
+                  className="p-2 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
 
   // ==========================================
-  // LAYOUT PRINCIPAL
+  // NAVEGAÇÃO (5 ABAS)
   // ==========================================
   const navItems = [
     { id: 'dashboard', label: 'Painel', icon: LayoutDashboard },
@@ -2633,19 +2905,19 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex">
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col md:flex-row">
       {/* Sidebar Desktop */}
-      <aside className="hidden md:flex flex-col w-60 bg-slate-900/70 border-r border-slate-800 p-4 shrink-0 sticky top-0 h-screen">
-        <div className="flex items-center gap-3 px-2 mb-6">
+      <aside className="hidden md:flex flex-col w-64 bg-slate-900 border-r border-slate-800 p-4 shrink-0 sticky top-0 h-screen">
+        <div className="flex items-center gap-3 px-2 mb-8">
           <div className="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center text-slate-950 shadow-lg shadow-emerald-500/20">
             <Dumbbell className="w-5 h-5" />
           </div>
           <div>
-            <div className="font-bold text-white leading-tight">IronTrack</div>
-            <div className="text-[11px] text-emerald-400">Além da Genética 2.0</div>
+            <div className="text-lg font-bold text-white leading-tight">IronTrack</div>
+            <div className="text-[11px] text-emerald-400 font-medium">Além da Genética 2.0</div>
           </div>
         </div>
-        <nav className="space-y-1 flex-1">
+        <nav className="space-y-1.5 flex-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -2653,37 +2925,31 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${
                   active
                     ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                    : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className="w-4 h-4" />
                 <span>{item.label}</span>
               </button>
             );
           })}
         </nav>
-        <div className="pt-3 border-t border-slate-800 px-2 text-[11px] text-slate-400 flex items-center gap-1.5">
-          <Cloud className={`w-3.5 h-3.5 ${isSynced ? 'text-emerald-400' : 'text-amber-400'}`} />
-          <span>{isSynced ? 'Online' : 'Conectando...'}</span>
-        </div>
       </aside>
 
       {/* Conteúdo Principal */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full">
+      <main className="flex-1 p-4 md:p-8 max-w-6xl w-full mx-auto">
         {activeTab === 'dashboard' && renderDashboard()}
-        {activeTab === 'workout' && (activeWorkout ? renderActiveWorkout() : renderSplits())}
-        {activeTab === 'splits' && renderSplits()}
-        {activeTab === 'body' && renderBody()}
+        {activeTab === 'workout' && renderWorkout()}
         {activeTab === 'cardio' && renderCardio()}
-        {activeTab === 'history' && renderHistory()}
+        {activeTab === 'body' && renderBody()}
         {activeTab === 'settings' && renderSettings()}
       </main>
 
-      {/* Navegação Inferior Mobile */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-1 py-1.5 flex items-center justify-around z-30">
+      {/* Rodapé Mobile */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-2 py-2 flex items-center justify-around z-30">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -2691,32 +2957,43 @@ export default function App() {
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] font-medium transition ${
+              className={`flex flex-col items-center gap-1 px-3 py-1.5 rounded-xl text-[10px] font-medium transition ${
                 active ? 'text-emerald-400' : 'text-slate-400'
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-5 h-5" />
               <span>{item.label}</span>
             </button>
           );
         })}
       </nav>
 
-      {/* Modal de Vídeo */}
+      {/* Toast */}
+      {toast && (
+        <div
+          className={`fixed top-4 right-4 z-50 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold shadow-xl border ${
+            toast.type === 'error'
+              ? 'bg-red-500/90 border-red-400 text-white'
+              : toast.type === 'info'
+              ? 'bg-sky-500/90 border-sky-400 text-slate-950'
+              : 'bg-emerald-500/90 border-emerald-400 text-slate-950'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+
+      {/* Modal: Vídeo */}
       {videoModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl overflow-hidden shadow-2xl">
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between gap-2">
-              <h3 className="font-bold text-white text-sm sm:text-base truncate">{videoModal.name}</h3>
-              <button
-                type="button"
-                onClick={() => setVideoModal(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
-              >
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg overflow-hidden">
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+              <h3 className="font-bold text-white text-sm sm:text-base">{videoModal.name}</h3>
+              <button onClick={() => setVideoModal(null)} className="p-1 text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 space-y-4">
+            <div className="p-4 space-y-3">
               {getYouTubeEmbedUrl(videoModal.videoUrl) ? (
                 <div className="aspect-video w-full rounded-xl overflow-hidden bg-black">
                   <iframe
@@ -2727,24 +3004,24 @@ export default function App() {
                   />
                 </div>
               ) : (
-                <div className="aspect-video w-full rounded-xl bg-slate-950 border border-dashed border-slate-800 flex items-center justify-center text-xs text-slate-400 p-4 text-center">
-                  Cole um link do YouTube abaixo para visualizar a execução aqui.
+                <div className="p-6 text-center text-xs text-slate-400 border border-dashed border-slate-700 rounded-xl">
+                  Cole um link do YouTube abaixo para visualizar o vídeo aqui.
                 </div>
               )}
-              <div className="flex flex-col sm:flex-row gap-2">
+              <div className="flex gap-2">
                 <input
                   type="text"
                   placeholder="https://www.youtube.com/watch?v=..."
                   value={customVideoInput}
                   onChange={(e) => setCustomVideoInput(e.target.value)}
-                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                 />
                 <button
                   type="button"
                   onClick={handleSaveVideoUrl}
-                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-bold transition"
+                  className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold"
                 >
-                  Salvar Link
+                  Salvar
                 </button>
               </div>
             </div>
@@ -2752,140 +3029,176 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Adicionar Exercício */}
+      {/* Modal: Adicionar Exercício */}
       {showAddExModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleAddExerciseToSplit}
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl"
-          >
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <form onSubmit={handleAddExerciseToSplit} className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-white text-base">Adicionar Exercício</h3>
-              <button
-                type="button"
-                onClick={() => setShowAddExModal(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
-              >
+              <h3 className="font-bold text-white">Novo Exercício</h3>
+              <button type="button" onClick={() => setShowAddExModal(null)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="space-y-3">
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Nome do exercício</label>
-                <input
-                  type="text"
-                  required
-                  value={newExName}
-                  onChange={(e) => setNewExName(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
+              <input
+                type="text"
+                placeholder="Nome do exercício"
+                value={newExName}
+                onChange={(e) => setNewExName(e.target.value)}
+                required
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+              />
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">Séries de trabalho</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={newExWorkingSets}
-                    onChange={(e) => setNewExWorkingSets(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">Faixa de reps</label>
-                  <input
-                    type="text"
-                    value={newExReps}
-                    onChange={(e) => setNewExReps(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Link do vídeo (opcional)</label>
+                <input
+                  type="number"
+                  placeholder="Séries de trabalho"
+                  value={newExWorkingSets}
+                  onChange={(e) => setNewExWorkingSets(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                />
                 <input
                   type="text"
-                  value={newExVideo}
-                  onChange={(e) => setNewExVideo(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  placeholder="Reps (ex: 6-10)"
+                  value={newExReps}
+                  onChange={(e) => setNewExReps(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
                 />
               </div>
+              <input
+                type="text"
+                placeholder="Link do vídeo (opcional)"
+                value={newExVideo}
+                onChange={(e) => setNewExVideo(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+              />
             </div>
-            <button
-              type="submit"
-              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold transition"
-            >
-              Adicionar
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm">
+              Adicionar Exercício
             </button>
           </form>
         </div>
       )}
 
-      {/* Modal Motivo da Queda */}
+      {/* Modal: Motivo da Queda */}
       {dropReasonModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSaveDropReason}
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl"
-          >
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveDropReason} className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-white text-base">Registrar Motivo da Queda</h3>
-              <button
-                type="button"
-                onClick={() => setDropReasonModal(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
-              >
+              <h3 className="font-bold text-white">Motivo da queda — {dropReasonModal.splitName}</h3>
+              <button type="button" onClick={() => setDropReasonModal(null)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Motivo principal</label>
-                <select
-                  value={dropReasonTag}
-                  onChange={(e) => setDropReasonTag(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
+            <div className="flex flex-wrap gap-2">
+              {['Sono ruim', 'Alimentação/Hidratação', 'Fadiga/Estresse', 'Dor/Desconforto', 'Outro'].map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setDropReasonTag(tag)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                    dropReasonTag === tag
+                      ? 'bg-amber-500 text-slate-950 border-amber-400'
+                      : 'bg-slate-800 text-slate-300 border-slate-700'
+                  }`}
                 >
-                  <option value="Sono ruim">Sono ruim</option>
-                  <option value="Alimentação/Hidratação">Alimentação/Hidratação</option>
-                  <option value="Fadiga/Estresse">Fadiga/Estresse</option>
-                  <option value="Dor/Desconforto">Dor/Desconforto</option>
-                  <option value="Outro">Outro</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Observação (opcional)</label>
-                <textarea
-                  rows={3}
-                  value={dropReasonNote}
-                  onChange={(e) => setDropReasonNote(e.target.value)}
-                  placeholder="Ex.: dormi apenas 5h..."
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
-                />
-              </div>
+                  {tag}
+                </button>
+              ))}
             </div>
-            <button
-              type="submit"
-              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold transition"
-            >
+            <textarea
+              rows={3}
+              placeholder="Observação adicional (opcional)..."
+              value={dropReasonNote}
+              onChange={(e) => setDropReasonNote(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-500"
+            />
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm">
               Salvar Motivo
             </button>
           </form>
         </div>
       )}
 
-      {/* Toast */}
-      {toast && (
-        <div
-          className={`fixed top-4 right-4 z-50 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold shadow-2xl border ${
-            toast.type === 'error'
-              ? 'bg-red-500/90 text-white border-red-400'
-              : toast.type === 'info'
-              ? 'bg-sky-500/90 text-white border-sky-400'
-              : 'bg-emerald-500/90 text-slate-950 border-emerald-300'
-          }`}
-        >
-          {toast.message}
+      {/* Modal: Check-in de Humor (Antes e Depois) */}
+      {moodModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-white">
+                {moodModal.phase === 'before' ? 'Como você está antes do treino?' : 'Como você se sentiu após o treino?'}
+              </h3>
+              <button type="button" onClick={() => setMoodModal(null)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-5 gap-2">
+              {MOOD_OPTIONS.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  onClick={() => setSelectedMood(m.value)}
+                  className={`flex flex-col items-center gap-1 p-2.5 rounded-xl border text-[10px] font-semibold transition ${
+                    selectedMood === m.value
+                      ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                      : 'bg-slate-800/70 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <span className="text-xl">{m.emoji}</span>
+                  <span>{m.label}</span>
+                </button>
+              ))}
+            </div>
+            <textarea
+              rows={2}
+              placeholder={
+                moodModal.phase === 'before'
+                  ? 'Observação antes do treino (opcional)...'
+                  : 'Observação do treino (opcional)...'
+              }
+              value={moodNote}
+              onChange={(e) => setMoodNote(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-emerald-500"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                moodModal.phase === 'before'
+                  ? confirmStartWorkout(moodModal.split, selectedMood, moodNote)
+                  : confirmFinishWorkout(selectedMood, moodNote)
+              }
+              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm"
+            >
+              {moodModal.phase === 'before' ? 'Começar Treino' : 'Salvar Treino'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Confirmação ao Sair do Treino */}
+      {confirmExitModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-sm p-5 space-y-4">
+            <h3 className="font-bold text-white text-base">Sair do treino?</h3>
+            <p className="text-xs text-slate-400">
+              Tem certeza que deseja sair? As séries preenchidas neste treino não serão salvas.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmExitModal(false)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={exitActiveWorkout}
+                className="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-400 text-white text-xs font-bold"
+              >
+                Sim, sair
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
