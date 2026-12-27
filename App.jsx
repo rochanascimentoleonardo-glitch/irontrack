@@ -1134,33 +1134,128 @@ export default function App() {
   const weeklyReport = useMemo(() => {
     const now = Date.now();
     const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
-    const recentWorkouts = history.filter((h) => new Date(h.date).getTime() >= sevenDaysAgo);
+    const fourteenDaysAgo = now - 14 * 24 * 60 * 60 * 1000;
+
+    const recentWorkouts = history
+      .filter((h) => new Date(h.date).getTime() >= sevenDaysAgo)
+      .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+    const prevWeekWorkouts = history.filter((h) => {
+      const t = new Date(h.date).getTime();
+      return t >= fourteenDaysAgo && t < sevenDaysAgo;
+    });
+
+    const recentCardio = cardioLogs.filter((c) => new Date(c.date).getTime() >= sevenDaysAgo);
+    const totalCardioCalories = Math.round(recentCardio.reduce((acc, c) => acc + (Number(c.calories) || 0), 0));
+    const totalCardioDistance = Math.round(recentCardio.reduce((acc, c) => acc + (Number(c.distance) || 0), 0) * 10) / 10;
+
     const totalVolume = recentWorkouts.reduce((acc, h) => acc + (Number(h.totalVolume) || 0), 0);
+    const prevTotalVolume = prevWeekWorkouts.reduce((acc, h) => acc + (Number(h.totalVolume) || 0), 0);
+    const volumeDiffPct = prevTotalVolume > 0 ? Math.round(((totalVolume - prevTotalVolume) / prevTotalVolume) * 100) : null;
+
     const totalMinutes = recentWorkouts.reduce((acc, h) => acc + (Number(h.durationMinutes) || 0), 0);
+    const totalSets = recentWorkouts.reduce((acc, h) => acc + (Number(h.completedSets) || 0), 0);
+    const avgVolumePerWorkout = recentWorkouts.length > 0 ? Math.round(totalVolume / recentWorkouts.length) : 0;
+
+    // Aderência à ficha (meta de 5 treinos na semana)
+    const targetWeeklyWorkouts = 5;
+    const adherencePct = Math.min(100, Math.round((recentWorkouts.length / targetWeeklyWorkouts) * 100));
+
+    // Classificação geral da semana
+    let scoreLabel = 'Em Construção';
+    let scoreSummary = 'Semana com poucos registros. Retome a consistência para acelerar os resultados.';
+    if (recentWorkouts.length >= 4 && (volumeDiffPct === null || volumeDiffPct >= -5)) {
+      scoreLabel = 'Excelente';
+      scoreSummary = 'Ótima consistência e manutenção/evolução de cargas. Você está no caminho ideal da sobrecarga progressiva.';
+    } else if (recentWorkouts.length >= 2) {
+      scoreLabel = 'Regular';
+      scoreSummary = 'Houve estímulo na semana, mas ainda há espaço para melhorar a frequência e bater a meta de 5 treinos.';
+    }
+
     const moods = recentWorkouts
       .filter((h) => h.moodBefore || h.moodAfter)
       .map((h) => `${h.splitName}: ${h.moodBefore ? getMoodLabel(h.moodBefore) : '—'} → ${h.moodAfter ? getMoodLabel(h.moodAfter) : '—'}`);
 
     const positives = [];
     const warnings = [];
-    if (recentWorkouts.length >= 4) positives.push(`${recentWorkouts.length} treinos concluídos nos últimos 7 dias.`);
-    else if (recentWorkouts.length > 0) warnings.push(`Apenas ${recentWorkouts.length} treino(s) nos últimos 7 dias.`);
-    if (cardioStats.minutes7d >= 60) positives.push(`Ótimo cardio: ${cardioStats.minutes7d} min na semana.`);
-    if (latestBodyMetrics.muscleMass.diff > 0) positives.push(`Ganho de +${latestBodyMetrics.muscleMass.diff} kg de massa muscular.`);
-    if (latestBodyMetrics.bodyFat.diff < 0) positives.push(`Redução de ${Math.abs(latestBodyMetrics.bodyFat.diff)}% de gordura.`);
-    if (latestBodyMetrics.bodyFat.diff > 0) warnings.push(`Aumento de +${latestBodyMetrics.bodyFat.diff}% no % de gordura.`);
-    if (latestBodyMetrics.muscleMass.diff < 0) warnings.push(`Queda de ${Math.abs(latestBodyMetrics.muscleMass.diff)} kg na massa muscular.`);
+    const recommendations = [];
+
+    // Feedbacks de Treino & Volume
+    if (recentWorkouts.length >= 4) {
+      positives.push(`Excelente aderência: ${recentWorkouts.length} de ${targetWeeklyWorkouts} treinos planejados concluídos (${adherencePct}%).`);
+    } else if (recentWorkouts.length > 0) {
+      warnings.push(`Aderência abaixo da meta: apenas ${recentWorkouts.length} treino(s) concluído(s) (${adherencePct}% da meta de ${targetWeeklyWorkouts}).`);
+      recommendations.push(`Organize sua agenda para cumprir ao menos 4 sessões na próxima semana, priorizando os dias em que você costuma ter mais energia.`);
+    } else {
+      warnings.push('Nenhum treino de musculação registrado nos últimos 7 dias.');
+      recommendations.push('Retome com uma sessão mais leve (Upper ou Full Body) para reativar a rotina sem gerar dor excessiva.');
+    }
+
+    if (volumeDiffPct !== null) {
+      if (volumeDiffPct > 5) {
+        positives.push(`Sobrecarga progressiva confirmada: volume semanal subiu +${volumeDiffPct}% (${Math.round(totalVolume).toLocaleString('pt-BR')} kg vs ${Math.round(prevTotalVolume).toLocaleString('pt-BR')} kg).`);
+      } else if (volumeDiffPct < -5) {
+        warnings.push(`Queda de volume semanal de ${volumeDiffPct}% em relação à semana anterior.`);
+        recommendations.push('Avalie qualidade do sono, hidratação e ingestão calórica. Se o cansaço persistir, reduza 1 série por exercício por uma semana (deload leve).');
+      } else {
+        positives.push(`Volume semanal estável (${volumeDiffPct >= 0 ? `+${volumeDiffPct}` : volumeDiffPct}%) em relação à semana anterior.`);
+        recommendations.push('Na próxima semana, tente adicionar +1 repetição ou +1 kg nas séries de trabalho dos exercícios principais.');
+      }
+    }
+
+    // Feedbacks de Cardio
+    if (cardioStats.minutes7d >= 90) {
+      positives.push(`Excelente volume aeróbico: ${cardioStats.minutes7d} min de cardio (~${totalCardioCalories} kcal gastas).`);
+    } else if (cardioStats.minutes7d >= 45) {
+      positives.push(`Cardio consistente: ${cardioStats.minutes7d} min na semana (~${totalCardioCalories} kcal).`);
+      recommendations.push('Tente somar mais 20 a 30 minutos de cardio leve/moderado para otimizar o condicionamento.');
+    } else {
+      warnings.push(`Cardio baixo nesta semana: ${cardioStats.minutes7d} min registrados.`);
+      recommendations.push('Inclua 2 a 3 sessões rápidas de 20 min de esteira inclinada ou bicicleta pós-treino.');
+    }
+
+    // Feedbacks de Composição Corporal
+    if (latestBodyMetrics.muscleMass.diff > 0 && latestBodyMetrics.bodyFat.diff < 0) {
+      positives.push(`Recomposição corporal! Você ganhou +${latestBodyMetrics.muscleMass.diff} kg de massa muscular e reduziu ${Math.abs(latestBodyMetrics.bodyFat.diff)}% de gordura.`);
+    } else {
+      if (latestBodyMetrics.muscleMass.diff > 0) positives.push(`Ganho de +${latestBodyMetrics.muscleMass.diff} kg de massa muscular esquelética.`);
+      if (latestBodyMetrics.bodyFat.diff < 0) positives.push(`Redução de ${Math.abs(latestBodyMetrics.bodyFat.diff)}% no percentual de gordura.`);
+    }
+    if (latestBodyMetrics.bodyFat.diff > 0) {
+      warnings.push(`Aumento de +${latestBodyMetrics.bodyFat.diff}% no percentual de gordura em relação à última medição.`);
+      recommendations.push('Reduza calorias líquidas/doces na semana e mantenha a ingestão de proteína alta (~1.8g a 2g por kg de peso).');
+    }
+    if (latestBodyMetrics.muscleMass.diff < 0) {
+      warnings.push(`Queda de ${Math.abs(latestBodyMetrics.muscleMass.diff)} kg na massa muscular.`);
+      recommendations.push('Garanta sono adequado (7-8h) e revise se a ingestão proteica diária está suficiente para a recuperação.');
+    }
+
+    if (recommendations.length === 0) {
+      recommendations.push('Mantenha a consistência atual, priorize execução controlada nas séries de trabalho e registre seu humor antes/depois para cruzarmos com a performance.');
+    }
 
     return {
       workoutsCount: recentWorkouts.length,
+      recentWorkouts,
+      totalSets,
+      avgVolumePerWorkout,
+      adherencePct,
+      scoreLabel,
+      scoreSummary,
       totalMinutes,
       totalVolume: Math.round(totalVolume),
+      prevTotalVolume: Math.round(prevTotalVolume),
+      volumeDiffPct,
       cardioMinutes: cardioStats.minutes7d,
+      cardioSessions: recentCardio.length,
+      cardioDistance: totalCardioDistance,
+      cardioCalories: totalCardioCalories,
       positives,
       warnings,
+      recommendations,
       moods
     };
-  }, [history, cardioStats.minutes7d, latestBodyMetrics]);
+  }, [history, cardioLogs, cardioStats.minutes7d, latestBodyMetrics]);
 
   // Verifica se há relatório semanal pronto para baixar (sempre exige pelo menos 7 dias de histórico)
   const reportReady = useMemo(() => {
@@ -1690,9 +1785,26 @@ export default function App() {
     const warningsHtml = weeklyReport.warnings.length
       ? weeklyReport.warnings.map((w) => `<li>${w}</li>`).join('')
       : '<li>Nenhum alerta nesta semana.</li>';
+    const recsHtml = weeklyReport.recommendations.map((r) => `<li>${r}</li>`).join('');
     const moodsHtml = weeklyReport.moods.length
       ? weeklyReport.moods.map((m) => `<li>${m}</li>`).join('')
       : '<li>Sem check-ins de humor registrados nesta semana.</li>';
+
+    const workoutsTableRows = weeklyReport.recentWorkouts.length
+      ? weeklyReport.recentWorkouts
+          .map(
+            (w) => `
+              <tr>
+                <td>${new Date(w.date).toLocaleDateString('pt-BR')}</td>
+                <td><strong>${w.splitName}</strong></td>
+                <td>${w.completedSets || 0}</td>
+                <td>${(Number(w.totalVolume) || 0).toLocaleString('pt-BR')} kg</td>
+                <td>${w.durationMinutes ? `${w.durationMinutes} min` : '--'}</td>
+              </tr>
+            `
+          )
+          .join('')
+      : `<tr><td colspan="5" style="text-align:center;color:#64748b;">Nenhum treino registrado nos últimos 7 dias.</td></tr>`;
 
     const htmlContent = `
       <!DOCTYPE html>
@@ -1701,36 +1813,103 @@ export default function App() {
         <meta charset="UTF-8" />
         <title>Relatório Semanal IronTrack (${periodStart} - ${periodEnd})</title>
         <style>
-          body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; padding: 32px; max-width: 720px; margin: 0 auto; }
-          h1 { margin: 0 0 4px; color: #059669; }
-          .sub { color: #64748b; font-size: 13px; margin-bottom: 24px; }
-          .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
-          .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; }
-          .label { font-size: 11px; color: #64748b; }
-          .val { font-size: 20px; font-weight: 700; margin-top: 4px; }
-          h2 { font-size: 15px; margin: 20px 0 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+          body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; padding: 32px; max-width: 760px; margin: 0 auto; line-height: 1.5; }
+          .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #059669; padding-bottom: 14px; margin-bottom: 20px; }
+          h1 { margin: 0; color: #059669; font-size: 24px; }
+          .sub { color: #64748b; font-size: 13px; margin-top: 2px; }
+          .badge { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+          .summary-box { background: #f8fafc; border-left: 4px solid #059669; padding: 12px 16px; border-radius: 6px; margin-bottom: 20px; font-size: 13px; }
+          .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+          .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; background: #fff; }
+          .label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.03em; }
+          .val { font-size: 19px; font-weight: 700; margin-top: 4px; color: #0f172a; }
+          .val-sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+          h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.04em; color: #0f172a; margin: 20px 0 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
           ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+          table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+          th, td { border-bottom: 1px solid #e2e8f0; padding: 8px 6px; text-align: left; }
+          th { background: #f8fafc; color: #475569; font-weight: 600; }
+          .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+          .box-good { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 12px; }
+          .box-warn { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 12px; }
+          .box-rec { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 12px; margin-top: 10px; }
         </style>
       </head>
       <body>
-        <h1>IronTrack — Relatório Semanal</h1>
-        <div class="sub">Período: ${periodStart} até ${periodEnd}</div>
-        <div class="grid">
-          <div class="card"><div class="label">Treinos</div><div class="val">${weeklyReport.workoutsCount}</div></div>
-          <div class="card"><div class="label">Tempo Total</div><div class="val">${weeklyReport.totalMinutes} min</div></div>
-          <div class="card"><div class="label">Volume Total</div><div class="val">${weeklyReport.totalVolume.toLocaleString('pt-BR')} kg</div></div>
-          <div class="card"><div class="label">Cardio</div><div class="val">${weeklyReport.cardioMinutes} min</div></div>
+        <div class="header">
+          <div>
+            <h1>IronTrack — Avaliação Semanal</h1>
+            <div class="sub">Período analisado: ${periodStart} até ${periodEnd}</div>
+          </div>
+          <div class="badge">Status: ${weeklyReport.scoreLabel}</div>
         </div>
+
+        <div class="summary-box">
+          <strong>Diagnóstico Geral:</strong> ${weeklyReport.scoreSummary}
+        </div>
+
+        <div class="grid">
+          <div class="card">
+            <div class="label">Treinos</div>
+            <div class="val">${weeklyReport.workoutsCount} / 5</div>
+            <div class="val-sub">${weeklyReport.adherencePct}% da meta</div>
+          </div>
+          <div class="card">
+            <div class="label">Volume Total</div>
+            <div class="val">${weeklyReport.totalVolume.toLocaleString('pt-BR')} kg</div>
+            <div class="val-sub">${weeklyReport.volumeDiffPct !== null ? `${weeklyReport.volumeDiffPct >= 0 ? `+${weeklyReport.volumeDiffPct}` : weeklyReport.volumeDiffPct}% vs sem. ant.` : `${weeklyReport.totalSets} séries`}</div>
+          </div>
+          <div class="card">
+            <div class="label">Tempo em Treino</div>
+            <div class="val">${weeklyReport.totalMinutes} min</div>
+            <div class="val-sub">Média: ${weeklyReport.avgVolumePerWorkout.toLocaleString('pt-BR')} kg/treino</div>
+          </div>
+          <div class="card">
+            <div class="label">Cardio</div>
+            <div class="val">${weeklyReport.cardioMinutes} min</div>
+            <div class="val-sub">${weeklyReport.cardioDistance} km • ~${weeklyReport.cardioCalories} kcal</div>
+          </div>
+        </div>
+
+        <h2>Detalhamento dos Treinos da Semana</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Divisão</th>
+              <th>Séries</th>
+              <th>Volume</th>
+              <th>Duração</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${workoutsTableRows}
+          </tbody>
+        </table>
+
         <h2>Composição Corporal Atual</h2>
         <ul>
-          <li>Peso atual: <strong>${latestBodyMetrics.weight.current ?? '--'} kg</strong></li>
-          <li>Massa muscular esquelética: <strong>${latestBodyMetrics.muscleMass.current ?? '--'} kg</strong></li>
-          <li>Percentual de gordura: <strong>${latestBodyMetrics.bodyFat.current ?? '--'}%</strong></li>
+          <li>Peso atual: <strong>${latestBodyMetrics.weight.current ?? '--'} kg</strong> ${latestBodyMetrics.weight.diff !== null ? `(${latestBodyMetrics.weight.diff > 0 ? `+${latestBodyMetrics.weight.diff}` : latestBodyMetrics.weight.diff} kg vs anterior)` : ''}</li>
+          <li>Massa muscular esquelética: <strong>${latestBodyMetrics.muscleMass.current ?? '--'} kg</strong> ${latestBodyMetrics.muscleMass.diff !== null ? `(${latestBodyMetrics.muscleMass.diff > 0 ? `+${latestBodyMetrics.muscleMass.diff}` : latestBodyMetrics.muscleMass.diff} kg vs anterior)` : ''}</li>
+          <li>Percentual de gordura: <strong>${latestBodyMetrics.bodyFat.current ?? '--'}%</strong> ${latestBodyMetrics.bodyFat.diff !== null ? `(${latestBodyMetrics.bodyFat.diff > 0 ? `+${latestBodyMetrics.bodyFat.diff}` : latestBodyMetrics.bodyFat.diff}% vs anterior)` : ''}</li>
         </ul>
-        <h2>Pontos Positivos</h2>
-        <ul>${positivesHtml}</ul>
-        <h2>Pontos de Atenção</h2>
-        <ul>${warningsHtml}</ul>
+
+        <div class="two-col" style="margin-top: 16px;">
+          <div class="box-good">
+            <h2 style="margin-top:0;border:none;color:#166534;">Pontos Positivos</h2>
+            <ul>${positivesHtml}</ul>
+          </div>
+          <div class="box-warn">
+            <h2 style="margin-top:0;border:none;color:#92400e;">Pontos de Atenção</h2>
+            <ul>${warningsHtml}</ul>
+          </div>
+        </div>
+
+        <div class="box-rec">
+          <h2 style="margin-top:0;border:none;color:#1e40af;">Recomendações para a Próxima Semana</h2>
+          <ul>${recsHtml}</ul>
+        </div>
+
         <h2>Check-in de Humor</h2>
         <ul>${moodsHtml}</ul>
       </body>
@@ -2000,8 +2179,11 @@ export default function App() {
                   <div className="flex items-center justify-between gap-1 w-full">
                     <span className="text-[11px] font-semibold text-slate-400">{item.dayLabel}</span>
                     {isDoneThisWeek ? (
-                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950">
-                        Feito
+                      <span
+                        title="Treino realizado!"
+                        className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gradient-to-br from-yellow-300 via-amber-400 to-yellow-600 text-amber-950 shadow-md shadow-amber-500/30 ring-1 ring-yellow-200/70 shrink-0"
+                      >
+                        <Award className="w-3.5 h-3.5 stroke-[2.5]" />
                       </span>
                     ) : isToday ? (
                       <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-500 text-slate-950">
