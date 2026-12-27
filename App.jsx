@@ -990,6 +990,33 @@ export default function App() {
     return set;
   }, [history]);
 
+  // Datas com cardio (para o calendário mensal)
+  const cardioDateSet = useMemo(() => {
+    const set = new Set();
+    cardioLogs.forEach((c) => {
+      const d = new Date(c.date);
+      if (!Number.isNaN(d.getTime())) {
+        set.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+      }
+    });
+    return set;
+  }, [cardioLogs]);
+
+  // Dias da semana (0-6) que tiveram treino concluído na semana atual
+  const completedDayIndexesThisWeek = useMemo(() => {
+    const startOfWeek = new Date();
+    startOfWeek.setHours(0, 0, 0, 0);
+    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
+    const set = new Set();
+    history.forEach((h) => {
+      const d = new Date(h.date);
+      if (!Number.isNaN(d.getTime()) && d.getTime() >= startOfWeek.getTime()) {
+        set.add(d.getDay());
+      }
+    });
+    return set;
+  }, [history]);
+
   // Dados do Cardio
   const cardioStats = useMemo(() => {
     const now = Date.now();
@@ -1124,27 +1151,37 @@ export default function App() {
 
     return {
       workoutsCount: recentWorkouts.length,
+      totalMinutes,
       totalVolume: Math.round(totalVolume),
-      totalMinutes: Math.round(totalMinutes),
       cardioMinutes: cardioStats.minutes7d,
-      moods,
       positives,
-      warnings
+      warnings,
+      moods
     };
-  }, [history, cardioStats, latestBodyMetrics]);
+  }, [history, cardioStats.minutes7d, latestBodyMetrics]);
 
-  // Verifica se há relatório semanal pronto para baixar (a cada 7 dias)
+  // Verifica se há relatório semanal pronto para baixar (sempre exige pelo menos 7 dias de histórico)
   const reportReady = useMemo(() => {
-    if (history.length === 0) return false;
+    const allDates = [
+      ...history.map((h) => new Date(h.date).getTime()),
+      ...cardioLogs.map((c) => new Date(c.date).getTime())
+    ].filter((t) => !Number.isNaN(t));
+
+    if (allDates.length === 0) return false;
+
+    const earliestTime = Math.min(...allDates);
+    const daysSinceStart = (Date.now() - earliestTime) / (1000 * 60 * 60 * 24);
+    if (daysSinceStart < 7) return false;
+
     try {
       const lastGen = localStorage.getItem('irontrack_last_report_date');
       if (!lastGen) return true;
       const diffDays = (Date.now() - new Date(lastGen).getTime()) / (1000 * 60 * 60 * 24);
       return diffDays >= 7;
     } catch {
-      return false;
+      return true;
     }
-  }, [history]);
+  }, [history, cardioLogs]);
 
   // Salvar motivo da queda de rendimento
   const handleSaveDropReason = async (e) => {
@@ -1581,22 +1618,7 @@ export default function App() {
     }
   };
 
-  const handleDeleteCardio = async (id) => {
-    if (activeUid && db && !String(id).startsWith('cd-')) {
-      try {
-        await deleteDoc(doc(db, 'artifacts', appId, 'users', activeUid, 'cardio', id));
-        showToast('Cardio removido.', 'info');
-      } catch (err) {
-        console.error('Erro ao excluir cardio:', err);
-        showToast('Erro ao excluir cardio.', 'error');
-      }
-    } else {
-      setCardioLogs((prev) => prev.filter((item) => item.id !== id));
-      showToast('Cardio removido.', 'info');
-    }
-  };
-
-  // Gera o Relatório Semanal em formato PDF
+  // Gera o Relatório Semanal em formato PDF via iframe oculto (sem bloqueio de pop-up)
   const handleDownloadWeeklyReportPDF = () => {
     try {
       localStorage.setItem('irontrack_last_report_date', new Date().toISOString());
@@ -1616,13 +1638,7 @@ export default function App() {
       ? weeklyReport.moods.map((m) => `<li>${m}</li>`).join('')
       : '<li>Sem check-ins de humor registrados nesta semana.</li>';
 
-    const win = window.open('', '_blank');
-    if (!win) {
-      showToast('Permita pop-ups no navegador para gerar o PDF.', 'error');
-      return;
-    }
-
-    win.document.write(`
+    const htmlContent = `
       <!DOCTYPE html>
       <html lang="pt-BR">
       <head>
@@ -1661,12 +1677,38 @@ export default function App() {
         <ul>${warningsHtml}</ul>
         <h2>Check-in de Humor</h2>
         <ul>${moodsHtml}</ul>
-        <script>window.onload = function() { window.print(); };</script>
       </body>
       </html>
-    `);
-    win.document.close();
-    showToast('Relatório pronto! Selecione "Salvar como PDF".', 'success');
+    `;
+
+    try {
+      const iframe = document.createElement('iframe');
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      document.body.appendChild(iframe);
+
+      const docFrame = iframe.contentWindow.document;
+      docFrame.open();
+      docFrame.write(htmlContent);
+      docFrame.close();
+
+      setTimeout(() => {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+        setTimeout(() => {
+          document.body.removeChild(iframe);
+        }, 1500);
+      }, 300);
+
+      showToast('Relatório pronto! Selecione "Salvar como PDF".', 'success');
+    } catch (err) {
+      console.error('Erro ao imprimir PDF:', err);
+      showToast('Não foi possível abrir a impressão neste navegador.', 'error');
+    }
   };
 
   // ==========================================
@@ -1771,17 +1813,6 @@ export default function App() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
             <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
-              <span className="truncate">Cardio (7 dias)</span>
-              <Zap className="w-4 h-4 text-emerald-400 shrink-0" />
-            </div>
-            <div className="text-xl sm:text-3xl font-bold text-white leading-tight">
-              {cardioStats.minutes7d} <span className="text-xs font-normal text-slate-400">min</span>
-            </div>
-            <div className="text-[10px] sm:text-xs text-slate-500 mt-1">{cardioStats.sessions7d} sessões</div>
-          </div>
-
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
               <span className="truncate">Peso Atual</span>
               <Scale className="w-4 h-4 text-sky-400 shrink-0" />
             </div>
@@ -1794,6 +1825,17 @@ export default function App() {
                 ? `${latestBodyMetrics.weight.diff > 0 ? `+${latestBodyMetrics.weight.diff}` : latestBodyMetrics.weight.diff} kg vs anterior`
                 : 'Última medição'}
             </div>
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-slate-400 text-[11px] sm:text-xs font-medium mb-2 gap-1">
+              <span className="truncate">Cardio (7 dias)</span>
+              <Zap className="w-4 h-4 text-emerald-400 shrink-0" />
+            </div>
+            <div className="text-xl sm:text-3xl font-bold text-white leading-tight">
+              {cardioStats.minutes7d} <span className="text-xs font-normal text-slate-400">min</span>
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500 mt-1">{cardioStats.sessions7d} sessões</div>
           </div>
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
@@ -1881,7 +1923,9 @@ export default function App() {
             {WEEKLY_SCHEDULE.map((item) => {
               const isToday = item.dayIndex === todayDayIndex;
               const splitObj = item.splitId ? splits.find((s) => s.id === item.splitId) : null;
-              const isDoneThisWeek = item.splitId && completedSplitIdsThisWeek.has(item.splitId);
+              const isDoneThisWeek =
+                (item.splitId && completedSplitIdsThisWeek.has(item.splitId)) ||
+                completedDayIndexesThisWeek.has(item.dayIndex);
               return (
                 <button
                   key={item.dayLabel}
@@ -2004,22 +2048,37 @@ export default function App() {
               if (!day) return <div key={`empty-${idx}`} />;
               const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
               const trained = workoutDateSet.has(dateKey);
+              const didCardio = cardioDateSet.has(dateKey);
               const isTodayCell = dateKey === todayStr;
               return (
                 <div
                   key={dateKey}
-                  className={`h-9 rounded-xl flex items-center justify-center text-xs font-semibold border ${
-                    trained
-                      ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                  className={`h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold border ${
+                    trained || didCardio
+                      ? 'bg-slate-800/80 border-slate-700 text-white'
                       : isTodayCell
                       ? 'bg-slate-800 border-sky-500 text-sky-300'
                       : 'bg-slate-950/50 border-slate-800/80 text-slate-400'
                   }`}
                 >
-                  {day}
+                  <span>{day}</span>
+                  {(trained || didCardio) && (
+                    <div className="flex items-center gap-1">
+                      {trained && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" title="Treino" />}
+                      {didCardio && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Cardio" />}
+                    </div>
+                  )}
                 </div>
               );
             })}
+          </div>
+          <div className="flex items-center gap-4 mt-3 text-[11px] text-slate-400">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" /> Treino
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-amber-400" /> Cardio
+            </span>
           </div>
         </div>
       </div>
